@@ -46,12 +46,20 @@ DIRECTIONS = {
     "偏强": "bullish",
     "看涨": "bullish",
     "看多": "bullish",
+    "易涨难跌": "bullish",
+    "走强": "bullish",
+    "上行": "bullish",
+    "反弹": "bullish",
     "震荡偏弱": "bearish",
     "预计下跌": "bearish",
     "下跌": "bearish",
     "偏弱": "bearish",
     "看跌": "bearish",
     "看空": "bearish",
+    "易跌难涨": "bearish",
+    "走弱": "bearish",
+    "下行": "bearish",
+    "回落": "bearish",
     "维持震荡": "range",
     "区间震荡": "range",
     "横盘": "range",
@@ -185,12 +193,37 @@ PERIOD_DEFINITIONS = {
 PERIOD_MATCH_ORDER = sorted(PERIOD_WORDS, key=lambda item: (-len(item), item))
 
 # 合约、日期与句式模式。
-CONTRACT_PATTERN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,2})(\d{4})(?![0-9])")
+CONTRACT_PATTERN = re.compile(r"(?<![A-Za-z0-9])([A-Za-z]{1,3})\s*([0-9]{3,4})(?![A-Za-z0-9])")
 DATE_PATTERN = re.compile(
     r"(?<!\d)((?:19|20)\d{2})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?(?!\d)"
 )
-SENTENCE_SPLIT = re.compile(r"[。！？；!?;\n]+")
-COMMA_SPLIT = re.compile(r"[，,]+")
+MONTH_DAY = re.compile(r"(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?")
+SENTENCE_SPLIT = re.compile(r"[。！？!?\n]+")
+COMMA_SPLIT = re.compile(r"(?<!\d)[，,]|[，,](?!\d)")
+SEGMENT_SPLIT = re.compile(rf"(?:{COMMA_SPLIT.pattern})(?!\s*(?:止损|止盈))")
+BRANCH_SPLIT = re.compile(r"[；;]+|[，,]\s*(?=否则)")
+CONDITION_START = r"仅在|如果|只有|除非|若(?!干)"
+CONDITION_MARKER = re.compile(CONDITION_START)
+CONDITION = re.compile(
+    rf"(?:{CONDITION_START})(?P<premise>.+?)"
+    rf"(?:(?:{COMMA_SPLIT.pattern})\s*(?:那么|则|才|就)?|那么|则|才|就)"
+    r"\s*(?P<outlook>.+)$"
+)
+OTHERWISE = re.compile(r"^否则\s*")
+FUNDAMENTAL = re.compile(r"库存|政策|成本|供需|需求|供应|产量|开工|进口|利润|基本面")
+PRICE_SUBJECT = re.compile(r"价格|[矿铜锌]价|现货价|期货价|盘面|行情")
+RELATIVE_VIEW = re.compile(r"强于|弱于|好于|差于|相对强|相对弱")
+PERIOD_FIELD = re.compile(r"^(?:日内|短期|中期|长期|本周|下周)\s*(?:观点|方向|展望|预期|判断)?\s*:")
+PUBLICATION_FIELD = re.compile(r"^(?:发布时间|发布日期|发布日|发表时间|published_at|published_on)\s*:")
+INSTITUTION_FIELD = re.compile(r"^(?:发布机构|机构|来源|署名)\s*:")
+PERIOD_DEFINITION = re.compile(
+    r"(短期|中期|长期)\s*(?:为|指|:|\()\s*([1-9][0-9]?|[一二两三四五六七八九])"
+    r"(天|日|周|个月|月)\s*(以内|以下|至|到|[-–])"
+    r"(?:\s*([1-9][0-9]?|[一二两三四五六七八九])(天|日|周|个月|月))?"
+)
+DURATION_UNITS = {"天": "d", "日": "d", "周": "w", "个月": "mo", "月": "mo"}
+DURATION_NUMBERS = dict(zip("一二三四五六七八九", range(1, 10), strict=True)) | {"两": 2}
+FUTURE_PERIOD = re.compile(r"未来([1-9][0-9]?|[一二两三四五六七八九])(天|日|周|个月|月)")
 MOVEMENT_PATTERN = re.compile(r"上涨|下跌|走强|走弱|反弹|回落|大涨|大跌|涨|跌")
 STRATEGY_PATTERN = re.compile(
     r"逢高(?:抛空|做空|沽空)|逢低(?:做多|买入|吸纳)|"
@@ -200,7 +233,7 @@ NEGATION_PATTERN = re.compile(
     r"不看(?:涨|跌|多|空|好)|不看好|"
     r"不(?:会|太|宜)(?:上涨|下跌|看涨|看跌|看多|看空)|"
     r"未必(?:会)?(?:上涨|下跌|涨|跌)|难以(?:上涨|下跌)|"
-    r"不(?:上涨|下跌)|"
+    r"不(?:再|会)?(?:上涨|下跌|回落|走强|走弱)|"
     r"(?:缺乏|缺少|没有)(?:上涨|下跌)(?:动力|空间)|"
     r"(?:上涨|下跌)(?:动力|空间)(?:不足|有限)|"
     r"不具备(?:上涨|下跌)(?:条件|动力|空间)?"
@@ -223,8 +256,7 @@ OUTLOOK_MARKERS = (
     "下跌",
 )
 FUTURE_MARKERS = ("预计", "将", "展望", "认为", "有望", "料")
-PAST_MARKERS = ("昨日", "上一交易日", "此前")
-CONDITIONAL_MARKERS = ("若", "如果", "只有", "除非")
+PAST_MARKERS = ("昨日", "昨天", "上一交易日", "此前", "上周", "上月")
 PARAGRAPH_GRADE_MARKERS = ("后市", "展望", "核心逻辑")
 FALLBACK_KEYWORDS = ("预计", "展望", "核心逻辑", "供需", "库存")
 GRADE_RANK = {"A": 0, "B": 1, "C": 2, "D": 3}
@@ -287,6 +319,7 @@ class _Branch:
     period_text: str | None
     period_definition: str | None
     direction: str
+    premise: str
     quote: str
     grade: str
 
@@ -332,13 +365,18 @@ class _ScopeBucket:
 class _RuleState:
     """规则提取过程中的可变状态。"""
 
-    def __init__(self) -> None:
+    def __init__(self, definitions: dict[str, str]) -> None:
         """初始化空状态。"""
         self.buckets: dict[str, _ScopeBucket] = {}
         self.issues: list[Issue] = []
         self.consumed_blocks: set[str] = set()
         self.issue_keys: set[tuple[str, str]] = set()
         self.creation = 0
+        self.definitions = definitions
+        self.reasons: list[tuple[str, Block, Evidence]] = []
+
+    def period_definition(self, period_key: str) -> str | None:
+        return self.definitions.get(period_key, PERIOD_DEFINITIONS.get(period_key))
 
     def bucket(
         self,
@@ -395,7 +433,11 @@ def extract_metadata(article: RawArticle, blocks: list[Block]) -> ReportMetadata
     :param blocks: 解析得到的块，按 ``order`` 排序后使用。
     :return: 不虚构日期或机构的报告元数据。
     """
-    ordered = sorted(blocks, key=lambda block: block.order)
+    ordered = sorted(
+        (block for block in blocks
+         if (block.raw_article_id, block.content_hash) == (article.article_id, article.content_hash)),
+        key=lambda block: block.order,
+    )
     metadata = ReportMetadata(collected_on=article.collected_on)
     sources: dict[str, Any] = {}
     issues: list[Issue] = []
@@ -435,25 +477,13 @@ def extract_metadata(article: RawArticle, blocks: list[Block]) -> ReportMetadata
         metadata.title = title_text
         sources["title"] = {"source": "filename"}
 
-    # 只看前几个标题或元数据块和标题，避免把正文历史日期当成发布日。
-    date_candidates: list[tuple[datetime.date, dict[str, Any]]] = []
-    for block in ordered[:5]:
-        if block.kind not in REPORT_KINDS:
-            continue
-        for value in _find_dates(block.text):
-            date_candidates.append((value, {"block_id": block.block_id}))
-    if title_text:
+    date_candidates = _publication_dates(ordered, article.collected_on)
+    if heading_blocks:
         for value in _find_dates(title_text):
-            date_candidates.append((value, dict(sources.get("title") or {})))
+            date_candidates.append((value, "title", dict(sources["title"])))
     if date_candidates:
-        published = min(item[0] for item in date_candidates)
-        metadata.published_on = published
-        metadata.date_source = "publication"
-        for value, source in date_candidates:
-            if value == published:
-                sources["published_on"] = source
-                break
-        distinct = sorted({item[0] for item in date_candidates})
+        metadata.published_on, metadata.date_source, sources["published_on"] = date_candidates[0]
+        distinct = sorted({value for value, _source, _location in date_candidates})
         if len(distinct) > 1:
             detail = "发布日期不一致：" + "、".join(item.isoformat() for item in distinct)
             issues.append(Issue(code=REASON_METADATA_REVIEW, page=None, detail=detail))
@@ -467,6 +497,35 @@ def extract_metadata(article: RawArticle, blocks: list[Block]) -> ReportMetadata
     return metadata
 
 
+def _publication_dates(
+    blocks: list[Block], collected: datetime.date | None
+) -> list[tuple[datetime.date, str, dict[str, Any]]]:
+    dates = []
+    for block in blocks:
+        if block.kind != METADATA_KIND:
+            continue
+        text = normalize_text(block.text)
+        field = PUBLICATION_FIELD.match(text)
+        if field is None and block.location.get("field") not in {
+            "publication", "published_at", "published_on", "article:published_time"
+        }:
+            continue
+        value = text[field.end():].strip() if field else text
+        source = {"block_id": block.block_id, "text": block.text}
+        try:
+            timestamp = datetime.datetime.fromisoformat(value)
+        except ValueError:
+            dates.extend((value, "publication", source) for value in _find_dates(value))
+            month_day = MONTH_DAY.fullmatch(value)
+            if collected and month_day and tuple(map(int, month_day.groups())) == (collected.month, collected.day):
+                dates.append((collected, "publication", {**source, "year_inferred_from": "directory"}))
+        else:
+            if timestamp.tzinfo is not None:
+                timestamp = timestamp.astimezone(datetime.timezone(datetime.timedelta(hours=8)))
+            dates.append((timestamp.date(), "publication", source))
+    return dates
+
+
 def extract_opinions(blocks: list[Block], metadata: ReportMetadata) -> RuleResult:
     """按规则识别各（品种, 合约, 周期）范围的观点。
 
@@ -477,7 +536,7 @@ def extract_opinions(blocks: list[Block], metadata: ReportMetadata) -> RuleResul
     # 元数据不改变方向判定，规则层只依赖块本身的阅读顺序与出处。
     _ = metadata
     ordered = sorted(blocks, key=lambda block: block.order)
-    state = _RuleState()
+    state = _RuleState(_period_definitions(ordered))
     for block in ordered:
         if block.kind == TABLE_CELL_KIND:
             if block.table:
@@ -486,6 +545,7 @@ def extract_opinions(blocks: list[Block], metadata: ReportMetadata) -> RuleResul
         if block.kind == METADATA_KIND or not block.text.strip():
             continue
         _apply_text_block(block, state)
+    _attach_reasons(state)
     _apply_fallback(ordered, state)
     block_orders = {block.block_id: block.order for block in ordered}
     scopes = _finalize(state, block_orders)
@@ -495,7 +555,22 @@ def extract_opinions(blocks: list[Block], metadata: ReportMetadata) -> RuleResul
                 REASON_DIRECTION_CONFLICT,
                 f"{scope.scope_id} 存在同级相反方向",
             )
+    if not any(block.kind != METADATA_KIND and block.text.strip() for block in ordered):
+        state.add_issue("no_content", "未找到可读正文")
     return RuleResult(scopes=scopes, issues=state.issues)
+
+
+def _period_definitions(blocks: list[Block]) -> dict[str, str]:
+    definitions = {}
+    for block in blocks:
+        for name, number, unit, relation, end, end_unit in PERIOD_DEFINITION.findall(normalize_text(block.text)):
+            start = f"{DURATION_NUMBERS.get(number, number)}{DURATION_UNITS[unit]}"
+            if relation in ("以内", "以下"):
+                definitions.setdefault(PERIOD_WORDS[name], f"<={start}")
+            elif end:
+                finish = f"{DURATION_NUMBERS.get(end, end)}{DURATION_UNITS[end_unit]}"
+                definitions.setdefault(PERIOD_WORDS[name], f"{start}–{finish}")
+    return definitions
 
 
 def direction_matches(clause: str) -> list[tuple[str, str]]:
@@ -543,7 +618,7 @@ def _apply_table_cell(block: Block, state: _RuleState) -> None:
     period_key, _word = _period_pair(header_text) or ("unspecified", None)
     period_definition = table.get("period_definition")
     if not period_definition:
-        period_definition = PERIOD_DEFINITIONS.get(period_key)
+        period_definition = state.period_definition(period_key)
     matches = direction_matches(block.normalized or normalize_text(block.text))
     if not matches:
         return
@@ -587,41 +662,31 @@ def _apply_text_block(block: Block, state: _RuleState) -> None:
     grade = _block_grade(block, is_heading, heading_product is not None)
     branches: dict[str, list[_Branch]] = {}
     for sentence in SENTENCE_SPLIT.split(block.text):
-        quote = sentence.strip()
-        if not quote:
-            continue
-        normalized = normalize_text(quote)
-        conditional = _has_conditional(normalized) and bool(direction_matches(normalized))
-        if conditional and not NEGATION_PATTERN.search(normalized):
-            _collect_branch(
-                block,
-                quote,
-                normalized,
-                heading_product,
-                heading_period,
-                grade,
-                is_heading,
-                branches,
-                state,
-            )
-            continue
-        for piece in COMMA_SPLIT.split(quote):
-            segment_quote = piece.strip()
-            if not segment_quote:
+        previous = None
+        for part in BRANCH_SPLIT.split(sentence):
+            quote = part.strip()
+            if not quote:
                 continue
-            segment = _Segment(
-                quote=segment_quote,
-                normalized=normalize_text(segment_quote),
-            )
-            _apply_segment(
-                block,
-                segment,
-                heading_product,
-                heading_period,
-                grade,
-                is_heading,
-                state,
-            )
+            condition = CONDITION.search(quote) or OTHERWISE.match(quote)
+            if condition:
+                previous = _collect_branch(
+                    block, quote, condition, previous, heading_product,
+                    heading_period, grade, is_heading, branches, state,
+                )
+                continue
+            if CONDITION_MARKER.search(quote):
+                state.add_issue("condition_unresolved", quote)
+                state.consumed_blocks.add(block.block_id)
+                previous = None
+                continue
+            previous = None
+            for piece in SEGMENT_SPLIT.split(quote):
+                segment_quote = piece.strip()
+                if segment_quote:
+                    _apply_segment(
+                        block, _Segment(segment_quote, normalize_text(segment_quote)),
+                        heading_product, heading_period, grade, is_heading, state,
+                    )
     _emit_branches(block, branches, state)
 
 
@@ -651,9 +716,26 @@ def _apply_segment(
     contract = _find_contract(text)
     product_id = _contract_product(contract) or _match_product(text) or heading_product
     period_key, period_text = _resolve_period(text, heading_period)
-    period_definition = PERIOD_DEFINITIONS.get(period_key)
+    period_definition = state.period_definition(period_key)
     matches = direction_matches(text)
+    if STRATEGY_PATTERN.search(text) and contract is not None and (
+        not matches or not any(marker in text for marker in FUTURE_MARKERS)
+    ):
+        _attach_strategy(block, segment, contract, period_key, period_text, grade, state)
+        return
+    subject = text.partition(matches[0][0])[0] if matches else text
+    if product_id and FUNDAMENTAL.search(subject) and not PRICE_SUBJECT.search(subject):
+        state.reasons.append((
+            product_id, block, _evidence(block, segment.quote, "reason", "fundamental", grade, contract)
+        ))
+        state.consumed_blocks.add(block.block_id)
+        return
+    reason = None
     if NEGATION_PATTERN.search(text):
+        reason = REASON_NEGATED_VIEW
+    elif RELATIVE_VIEW.search(text):
+        reason = "relative_view"
+    if reason:
         if product_id is None:
             if not is_heading:
                 state.add_issue(
@@ -673,7 +755,7 @@ def _apply_segment(
             block,
             segment.quote,
             "outlook",
-            "negated_view",
+            reason,
             grade,
             contract,
         )
@@ -685,22 +767,12 @@ def _apply_segment(
                 evidence=[evidence],
                 statement_type="none",
                 review_state="review",
-                reason_code=REASON_NEGATED_VIEW,
+                reason_code=reason,
             )
         )
         state.consumed_blocks.add(block.block_id)
         return
     if not matches:
-        if STRATEGY_PATTERN.search(text) and contract is not None:
-            _attach_strategy(
-                block,
-                segment,
-                contract,
-                period_key,
-                period_text,
-                grade,
-                state,
-            )
         return
     if not _has_outlook_context(text):
         return
@@ -719,6 +791,8 @@ def _apply_segment(
         period_definition,
     )
     bucket.target_reliable = True
+    if PERIOD_FIELD.match(text):
+        grade = "A"
     evidence = _evidence(
         block,
         segment.quote,
@@ -727,68 +801,72 @@ def _apply_segment(
         grade,
         contract,
     )
-    bucket.candidates.append(
-        _Candidate(
-            direction=matches[0][1],
+    for direction in dict.fromkeys(direction for _phrase, direction in matches):
+        bucket.candidates.append(_Candidate(
+            direction=direction,
             grade=grade,
             order=block.order,
             evidence=[evidence],
-        )
-    )
+        ))
     state.consumed_blocks.add(block.block_id)
 
 
 def _collect_branch(
     block: Block,
     quote: str,
-    normalized: str,
+    condition: re.Match[str],
+    previous: _Branch | None,
     heading_product: str | None,
     heading_period: tuple[str, str] | None,
     grade: str,
     is_heading: bool,
     branches: dict[str, list[_Branch]],
     state: _RuleState,
-) -> None:
-    """把一个条件句登记为待合并分支。
-
-    :param block: 所属块。
-    :param quote: 原文分句。
-    :param normalized: 匹配副本。
-    :param heading_product: 标题路径中的品种。
-    :param heading_period: 标题路径中的周期。
-    :param grade: 等级。
-    :param is_heading: 是否标题块。
-    :param branches: 按范围键收集的分支。
-    :param state: 规则状态。
-    :return: ``None``。
-    """
-    matches = direction_matches(normalized)
-    if not matches:
-        return
-    contract = _find_contract(normalized)
-    product_id = _contract_product(contract) or _match_product(normalized)
-    if product_id is None:
-        product_id = heading_product
+) -> _Branch | None:
+    """Resolve a conditional direction from its conclusion and carry its target into the next branch."""
+    state.consumed_blocks.add(block.block_id)
+    otherwise = condition.re is OTHERWISE
+    premise, outlook = ("否则", quote[condition.end():]) if otherwise else condition.group("premise", "outlook")
+    normalized = normalize_text(outlook)
+    directions = {direction for _phrase, direction in direction_matches(normalized)}
+    if (
+        len(directions) != 1 or NEGATION_PATTERN.search(normalized)
+        or RELATIVE_VIEW.search(normalized) or (otherwise and previous is None)
+    ):
+        state.add_issue("condition_unresolved", quote)
+        return None
+    prefix = normalize_text(quote[:condition.start()])
+    target = normalize_text(quote)
+    contract = _find_contract(prefix) or _find_contract(target)
+    product_id = _contract_product(contract) or _match_product(prefix) or _match_product(target)
+    if previous is not None and product_id in (None, previous.product_id):
+        product_id = previous.product_id
+        contract = contract or previous.contract
+        if _period_pair(target) is None and contract == previous.contract and previous.period_text is not None:
+            heading_period = (previous.period_key, previous.period_text)
+    product_id = product_id or heading_product
     if product_id is None:
         if not is_heading:
             state.add_issue(
                 REASON_TARGET_REVIEW,
                 f"方向表述缺少品种：{quote[:40]}",
             )
-        return
-    period_key, period_text = _resolve_period(normalized, heading_period)
+        return None
+    period_key, period_text = _resolve_period(target, heading_period)
     branch = _Branch(
         product_id=product_id,
         contract=contract,
         period_key=period_key,
         period_text=period_text,
-        period_definition=PERIOD_DEFINITIONS.get(period_key),
-        direction=matches[0][1],
+        period_definition=state.period_definition(period_key),
+        direction=directions.pop(),
+        premise=premise.strip(),
         quote=quote,
         grade=grade,
     )
     key = _scope_id(product_id, contract, period_key)
     branches.setdefault(key, []).append(branch)
+    return branch
 
 
 def _emit_branches(
@@ -814,57 +892,37 @@ def _emit_branches(
         )
         bucket.target_reliable = True
         directions = {item.direction for item in items}
-        if len(directions) > 1:
-            conditions = [
-                {
-                    "condition": item.quote,
-                    "direction": item.direction,
-                    "contract": item.contract,
-                    "block_id": block.block_id,
-                }
-                for item in items
-            ]
-            evidence = [
-                _evidence(
-                    block,
-                    item.quote,
-                    "outlook",
-                    "conditional_branch",
-                    item.grade,
-                    item.contract,
-                )
-                for item in items
-            ]
-            bucket.candidates.append(
-                _Candidate(
-                    direction=None,
-                    grade=first.grade,
-                    order=block.order,
-                    evidence=evidence,
-                    statement_type="scenario",
-                    conditions=conditions,
-                )
-            )
-        else:
-            for item in items:
-                evidence = _evidence(
-                    block,
-                    item.quote,
-                    "outlook",
-                    "conditional_branch",
-                    item.grade,
-                    item.contract,
-                )
-                bucket.candidates.append(
-                    _Candidate(
-                        direction=item.direction,
-                        grade=item.grade,
-                        order=block.order,
-                        evidence=[evidence],
-                        statement_type="conditional",
-                    )
-                )
-        state.consumed_blocks.add(block.block_id)
+        by_premise: dict[tuple[bool, str], set[str]] = {}
+        prior = ""
+        for item in items:
+            otherwise = item.premise == "否则"
+            if not otherwise:
+                prior = normalize_text(item.premise)
+            by_premise.setdefault((otherwise, prior), set()).add(item.direction)
+        conflict = any(len(values) > 1 for values in by_premise.values())
+        conditions = [
+            {
+                "condition": item.premise,
+                "direction": item.direction,
+                "contract": item.contract,
+                "block_id": block.block_id,
+            }
+            for item in items
+        ]
+        evidence = [
+            _evidence(block, item.quote, "condition", "conditional_branch", item.grade, item.contract)
+            for item in items
+        ]
+        bucket.candidates.append(_Candidate(
+            direction=first.direction if len(directions) == 1 else None,
+            grade=first.grade,
+            order=block.order,
+            evidence=evidence,
+            statement_type="conditional" if len(directions) == 1 else "scenario",
+            review_state="review" if conflict else None,
+            reason_code=REASON_DIRECTION_CONFLICT if conflict else None,
+            conditions=conditions,
+        ))
 
 
 def _attach_strategy(
@@ -911,7 +969,7 @@ def _attach_strategy(
             contract,
             period_key,
             period_text,
-            PERIOD_DEFINITIONS.get(period_key),
+            state.period_definition(period_key),
         )
         target.target_reliable = False
     target.attachments.append(
@@ -927,6 +985,27 @@ def _attach_strategy(
     state.consumed_blocks.add(block.block_id)
 
 
+def _attach_reasons(state: _RuleState) -> None:
+    for product, block, evidence in state.reasons:
+        if not _has_location(evidence.location):
+            continue
+        related = [
+            bucket for bucket in state.buckets.values()
+            if bucket.product_id == product and bucket.candidates
+            and (evidence.contract is None or bucket.contract in (None, evidence.contract))
+        ]
+        if related:
+            for bucket in related:
+                bucket.attachments.append(evidence)
+            continue
+        bucket = state.bucket(product, evidence.contract, "unspecified", None, None)
+        bucket.fallback_only = True
+        bucket.target_reliable = True
+        bucket.attachments.append(evidence)
+        if block not in bucket.fallback_blocks and len(bucket.fallback_blocks) < MAX_EVIDENCE:
+            bucket.fallback_blocks.append(block)
+
+
 def _apply_fallback(blocks: list[Block], state: _RuleState) -> None:
     """为没有方向的正文品种范围生成兜底候选。
 
@@ -939,7 +1018,7 @@ def _apply_fallback(blocks: list[Block], state: _RuleState) -> None:
     for block in blocks:
         if block.kind in (METADATA_KIND, HEADING_KIND, TABLE_CELL_KIND):
             continue
-        if not block.text.strip():
+        if not block.text.strip() or not _has_location(block.location):
             continue
         product_id = _heading_product(block.heading_path)
         if product_id is None:
@@ -957,7 +1036,7 @@ def _apply_fallback(blocks: list[Block], state: _RuleState) -> None:
         if not group_blocks:
             continue
         product_id, period_key = keys[key]
-        fallback_blocks = _pick_fallback_blocks(blocks, product_id)
+        fallback_blocks = _pick_fallback_blocks(group_blocks, product_id)
         if not fallback_blocks:
             continue
         bucket = state.bucket(
@@ -965,7 +1044,7 @@ def _apply_fallback(blocks: list[Block], state: _RuleState) -> None:
             None,
             period_key,
             None,
-            PERIOD_DEFINITIONS.get(period_key),
+            state.period_definition(period_key),
         )
         bucket.fallback_only = True
         bucket.target_reliable = True
@@ -1022,9 +1101,19 @@ def _build_scope(bucket: _ScopeBucket) -> ScopeResult:
         scope.review_state = "unresolved"
         scope.reason_code = REASON_NO_EXPLICIT_VIEW
         scope.fallback_blocks = list(bucket.fallback_blocks)
+        scope.evidence = _attach_evidence([], bucket.attachments)
         if bucket.fallback_blocks:
             scope.outlook_text = bucket.fallback_blocks[0].text
         return scope
+    for candidate in bucket.candidates:
+        if candidate.evidence and not _has_location(candidate.evidence[0].location):
+            candidate.direction = None
+            candidate.statement_type = "none"
+            candidate.review_state = "review"
+            candidate.reason_code = "no_evidence"
+            candidate.evidence = []
+            candidate.conditions = []
+    scope.conditions = [condition for item in bucket.candidates for condition in item.conditions]
     has_higher = any(
         GRADE_RANK.get(item.grade, 9) < GRADE_RANK["D"]
         for item in bucket.candidates
@@ -1045,10 +1134,10 @@ def _build_scope(bucket: _ScopeBucket) -> ScopeResult:
     scenarios = [
         item for item in bucket.candidates if item.statement_type == "scenario"
     ]
-    negated = [
+    reviews = [
         item
         for item in bucket.candidates
-        if item.reason_code == REASON_NEGATED_VIEW
+        if item.review_state == "review"
     ]
     pool = plain or conditional
     statement = "unconditional" if plain else "conditional"
@@ -1077,24 +1166,22 @@ def _build_scope(bucket: _ScopeBucket) -> ScopeResult:
         scope.evidence = _attach_evidence(evidence, bucket.attachments)
         return scope
     if scenarios:
-        conditions: list[dict[str, Any]] = []
-        for candidate in scenarios:
-            conditions.extend(candidate.conditions)
         scope.source = "rule"
         scope.statement_type = "scenario"
-        scope.review_state = "unresolved"
-        scope.conditions = conditions
+        if any(item.review_state == "review" for item in scenarios):
+            scope.review_state = "review"
+            scope.reason_code = REASON_DIRECTION_CONFLICT
         scope.outlook_text = _first_quote(scenarios)
         evidence = _candidate_evidence(scenarios)
         scope.evidence = _attach_evidence(evidence, bucket.attachments)
         return scope
-    if negated:
+    if reviews:
         scope.source = "rule"
         scope.statement_type = "none"
         scope.review_state = "review"
-        scope.reason_code = REASON_NEGATED_VIEW
-        scope.outlook_text = _first_quote(negated)
-        evidence = _candidate_evidence(negated)
+        scope.reason_code = reviews[0].reason_code
+        scope.outlook_text = _first_quote(reviews)
+        evidence = _candidate_evidence(reviews)
         scope.evidence = _attach_evidence(evidence, bucket.attachments)
         return scope
     scope.source = None
@@ -1276,6 +1363,14 @@ def _evidence(
     )
 
 
+def _has_location(location: dict[str, Any]) -> bool:
+    if location.get("format") == "png":
+        box = location.get("bbox")
+        return isinstance(box, (tuple, list)) and len(box) == 4
+    index = location.get("element_index") if location.get("format") == "html" else location.get("page")
+    return type(index) is int and index > 0
+
+
 def _block_grade(block: Block, is_heading: bool, has_product_heading: bool) -> str:
     """按块类型与段落特征给出规则等级。
 
@@ -1315,15 +1410,6 @@ def _has_outlook_context(text: str) -> bool:
     return any(marker in text for marker in OUTLOOK_MARKERS)
 
 
-def _has_conditional(text: str) -> bool:
-    """判断分句是否含条件标记。
-
-    :param text: 匹配副本。
-    :return: 命中任一条件词时为 ``True``。
-    """
-    return any(marker in text for marker in CONDITIONAL_MARKERS)
-
-
 def _resolve_period(
     text: str,
     heading_period: tuple[str, str] | None,
@@ -1358,6 +1444,10 @@ def _period_pair(text: str) -> tuple[str, str] | None:
             continue
         if best is None or (index, -len(word)) < best[:2]:
             best = (index, -len(word), word)
+    future = FUTURE_PERIOD.search(normalized)
+    if future and (best is None or future.start() < best[0]):
+        number, unit = future.groups()
+        return f"future:{DURATION_NUMBERS.get(number, number)}{DURATION_UNITS[unit]}", future[0]
     if best is None:
         return None
     word = best[2]
@@ -1392,7 +1482,7 @@ def _find_contract(text: str) -> str | None:
 
 
 def _normalize_contract(value: str, product_id: str | None) -> str | None:
-    """把合约写法规范为大写品种代码加四位月份。
+    """把合约写法规范为大写品种代码加合约月份。
 
     :param value: 表格合约文本或正文片段。
     :param product_id: 已知品种，用于补全纯数字合约。
@@ -1404,19 +1494,18 @@ def _normalize_contract(value: str, product_id: str | None) -> str | None:
     for match in CONTRACT_PATTERN.finditer(text):
         prefix = match.group(1).upper()
         digits = match.group(2)
-        if prefix not in PRODUCT_BY_CODE:
+        product = PRODUCT_BY_CODE.get(prefix)
+        if product is None or (len(digits) == 3 and product["exchange"] != "CZCE"):
             continue
         if not 1 <= int(digits[-2:]) <= 12:
             continue
         return f"{prefix}{digits}"
-    bare = re.fullmatch(r"(\d{4})", text)
-    if bare is None or product_id is None:
+    product = PRODUCT_BY_ID.get(product_id)
+    if product is None or not re.fullmatch(r"[0-9]{3,4}", text):
         return None
-    digits = bare.group(1)
-    if not 1 <= int(digits[-2:]) <= 12:
+    if (len(text) == 3 and product["exchange"] != "CZCE") or not 1 <= int(text[-2:]) <= 12:
         return None
-    code = str(PRODUCT_BY_ID[product_id]["code"])
-    return f"{code}{digits}"
+    return f'{product["code"]}{text}'
 
 
 def _contract_from_row_label(row_label: str, product_id: str | None) -> str | None:
@@ -1434,7 +1523,7 @@ def _contract_from_row_label(row_label: str, product_id: str | None) -> str | No
         return contract
     if product_id is None:
         return None
-    matched = re.search(r"(?<!\d)(\d{4})(?!\d)", row_label)
+    matched = re.search(r"(?<!\d)([0-9]{3,4})(?!\d)", row_label)
     if matched is None:
         return None
     return _normalize_contract(matched.group(1), product_id)
@@ -1448,7 +1537,10 @@ def _contract_product(contract: str | None) -> str | None:
     """
     if not contract:
         return None
-    prefix = contract[:-4].upper()
+    match = CONTRACT_PATTERN.fullmatch(contract)
+    if match is None:
+        return None
+    prefix = match[1].upper()
     for product in PRODUCTS:
         if str(product["code"]) == prefix:
             return str(product["product_id"])
@@ -1492,7 +1584,7 @@ def _pick_fallback_blocks(blocks: list[Block], product_id: str) -> list[Block]:
     for block in blocks:
         if block.kind in (METADATA_KIND, HEADING_KIND, TABLE_CELL_KIND):
             continue
-        if not block.text.strip():
+        if not block.text.strip() or not _has_location(block.location):
             continue
         if _heading_product(block.heading_path) != product_id:
             continue
@@ -1531,7 +1623,11 @@ def _find_institution(
         if text and any(suffix in text for suffix in INSTITUTION_SUFFIXES):
             matches.append(block)
     if matches:
-        values = [item.text.strip() for item in matches]
+        values = [
+            re.sub(r"(?:有限责任公司|股份有限公司|有限公司)$", "",
+                   INSTITUTION_FIELD.sub("", normalize_text(item.text)).strip())
+            for item in matches
+        ]
         return values[0], matches[0], values
     hint = (article.institution_hint or "").strip()
     if hint:

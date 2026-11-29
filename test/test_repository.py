@@ -8,11 +8,16 @@ from __future__ import annotations
 import importlib.util
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
+from backend.config import Settings
 from backend.repository import (
     _declared_extension,
     _extension_mismatch,
+    ingest_paths,
     iter_discovered_files,
     path_key_of,
     probe_file,
@@ -150,6 +155,47 @@ class FileDiscoveryTest(unittest.TestCase):
         probe = probe_file(fake, data_root=self.root)
         self.assertEqual(probe["format"], "html")
         self.assertTrue(probe["extension_mismatch"])
+
+
+class BatchImportTest(unittest.TestCase):
+    def test_batch_reuses_connection_and_reconnects_after_write_failure(self):
+        paths = [Path("data") / f"{name}.html" for name in ("one", "two", "missing", "failed", "last")]
+        connections, closed, writes = [], [], []
+
+        @contextmanager
+        def connect(_settings):
+            connection = object()
+            connections.append(connection)
+            try:
+                yield connection
+            finally:
+                closed.append(connection)
+
+        def read(path, _root):
+            if path == paths[2]:
+                raise FileNotFoundError(path)
+            return SimpleNamespace(
+                relative_path=path.name, content_hash=b"a" * 32, file_format="html", format_issue=None
+            )
+
+        def write(connection, source):
+            writes.append(connection)
+            if source.relative_path == paths[3].name:
+                raise OSError("Connection lost")
+            return len(writes), "inserted"
+
+        source = SimpleNamespace(read_file=read, store_source=write)
+        with patch("backend.repository._store_module", return_value=source), patch(
+            "backend.repository.open_connection", side_effect=connect
+        ):
+            results = list(ingest_paths(paths, settings=Settings()))
+        self.assertEqual([item.status for item in results],
+                         ["inserted", "inserted", "failed", "failed", "inserted"])
+        self.assertEqual([item.error_code for item in results if item.status == "failed"],
+                         ["filenotfounderror", "oserror"])
+        self.assertEqual(len(connections), 2)
+        self.assertEqual(writes, [connections[0]] * 3 + [connections[1]])
+        self.assertEqual(closed, connections)
 
 
 if __name__ == "__main__":
