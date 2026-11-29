@@ -12,7 +12,7 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from backend.models import RawArticle
+from backend.models import Block, ExtractionResult, RawArticle
 from backend.parsers.html import decode_html, extract_html
 from backend.parsers.pdf import (
     PDF_LAYOUT_COMMAND,
@@ -86,6 +86,26 @@ def _pdf_xhtml() -> bytes:
 </html>""".encode("utf-8")
 
 
+def _pdf_strategy_xhtml() -> bytes:
+    """构造与宝城样本一致的品种 × 周期版面词框。"""
+    return """<html xmlns="http://www.w3.org/1999/xhtml"><body><page width="595.32" height="841.92">
+    <block><line><word xMin="92.184" yMin="189.61664" xMax="114.5" yMax="200.65664">品种</word></line></block>
+    <block><line><word xMin="162.38" yMin="189.61664" xMax="185.06" yMax="200.65664">短期</word></line></block>
+    <block><line><word xMin="197.81" yMin="189.61664" xMax="220.49" yMax="200.65664">中期</word></line></block>
+    <block><line><word xMin="233.21" yMin="189.61664" xMax="255.89" yMax="200.65664">日内</word></line></block>
+    <block><line><word xMin="92.184" yMin="224.82896" xMax="106.22" yMax="235.38896">铜</word><word xMin="106.22" yMin="224.82896" xMax="128.18" yMax="235.38896">2404</word></line></block>
+    <block><line><word xMin="164.45" yMin="225.569" xMax="183.05" yMax="234.569">上涨</word></line></block>
+    <block><line><word xMin="199.85" yMin="225.569" xMax="218.45" yMax="234.569">震荡</word></line></block>
+    <block><line><word xMin="222" yMin="225.569" xMax="250.97" yMax="234.569">震荡偏强</word></line></block>
+    <block><line><word xMin="92.184" yMin="252.69896" xMax="106.22" yMax="263.25896">锌</word><word xMin="106.22" yMin="252.69896" xMax="128.18" yMax="263.25896">2404</word></line></block>
+    <block><line><word xMin="164.45" yMin="253.439" xMax="183.05" yMax="262.439">下跌</word></line></block>
+    <block><line><word xMin="199.85" yMin="253.439" xMax="218.45" yMax="262.439">上涨</word></line></block>
+    <block><line><word xMin="222" yMin="253.439" xMax="250.97" yMax="262.439">震荡</word></line></block>
+    <block><line><word xMin="56" yMin="300" xMax="100" yMax="312">后市展望</word></line></block>
+    <block><line><word xMin="56" yMin="330" xMax="200" yMax="342">铜价震荡上行</word></line></block>
+    </page></body></html>""".encode("utf-8")
+
+
 def _png_bytes(width: int = 640, height: int = 480) -> bytes:
     """构造只含签名和 IHDR 的 PNG 头部。
 
@@ -115,6 +135,26 @@ def _tesseract_tsv() -> bytes:
         "5\t1\t1\t1\t1\t2\t40\t20\t20\t20\t90\t铜\n",
         "5\t1\t1\t1\t2\t1\t12\t50\t40\t20\t45\t看多\n",
         "5\t2\t1\t1\t1\t1\t5\t8\t30\t12\t99\t风险\n",
+    ]
+    return (header + "".join(rows)).encode("utf-8")
+
+
+def _strategy_tesseract_tsv() -> bytes:
+    """构造含品种、周期表头和铜 2404 一行的 OCR 表格。"""
+    header = (
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\t"
+        "left\ttop\twidth\theight\tconf\ttext\n"
+    )
+    rows = [
+        "5\t1\t1\t1\t1\t1\t10\t10\t20\t10\t95\t品种\n",
+        "5\t1\t1\t1\t1\t2\t40\t10\t20\t10\t95\t短期\n",
+        "5\t1\t1\t1\t1\t3\t70\t10\t20\t10\t95\t中期\n",
+        "5\t1\t1\t1\t1\t4\t100\t10\t20\t10\t95\t日内\n",
+        "5\t1\t1\t1\t2\t1\t10\t40\t10\t10\t95\t铜\n",
+        "5\t1\t1\t1\t2\t2\t20\t40\t25\t10\t95\t2404\n",
+        "5\t1\t1\t1\t2\t3\t40\t40\t20\t10\t95\t上涨\n",
+        "5\t1\t1\t1\t2\t4\t70\t40\t20\t10\t95\t震荡\n",
+        "5\t1\t1\t1\t2\t5\t96\t40\t24\t10\t95\t震荡偏强\n",
     ]
     return (header + "".join(rows)).encode("utf-8")
 
@@ -346,6 +386,66 @@ class PDFExtractTests(unittest.TestCase):
         self.assertEqual(second["bbox"], [5.0, 10.0, 60.0, 30.0])
         self.assertEqual(second["page_size"], [400.0, 500.0])
 
+    def test_strategy_table_cells_and_body_are_separated(self) -> None:
+        """PDF 策略表还原三个周期，并不再与正文行重复。"""
+        with patch("backend.parsers.pdf.subprocess.run") as run:
+            run.return_value = _completed(_pdf_strategy_xhtml())
+            result = extract_pdf(_article(b"%PDF-fake", "pdf"))
+        cells = {
+            ((block.table or {})["row_label"], (block.table or {})["headers"][0]): block
+            for block in result.blocks
+            if block.kind == "table_cell"
+        }
+        self.assertEqual(cells[("铜", "日内")].text, "震荡偏强")
+        self.assertEqual(cells[("铜", "短期")].text, "上涨")
+        self.assertEqual(cells[("铜", "中期")].text, "震荡")
+        self.assertEqual(cells[("铜", "短期")].location["bbox"], [164.45, 225.569, 183.05, 234.569])
+        self.assertEqual(cells[("铜", "短期")].table["contract_text"], "2404")
+        self.assertEqual(cells[("铜", "短期")].table["row"], 2)
+        self.assertEqual(cells[("铜", "短期")].table["col"], 2)
+        self.assertEqual(cells[("锌", "中期")].text, "上涨")
+        paragraphs = [block.text for block in result.blocks if block.kind == "paragraph"]
+        self.assertEqual(paragraphs, ["后市展望", "铜价震荡上行"])
+
+    def test_scanned_page_uses_ocr_and_maps_coordinates(self) -> None:
+        """只有空文字层页面进入 OCR，像素框按页尺寸映射回 PDF。"""
+        mixed = (
+            b'<html xmlns="http://www.w3.org/1999/xhtml"><body>'
+            b'<page width="600" height="800"><block><line>'
+            b'<word xMin="10" yMin="20" xMax="80" yMax="35">Normal text</word>'
+            b'</line></block></page>'
+            b'<page width="600" height="800"></page></body></html>'
+        )
+        ocr_block = Block(
+            block_id="",
+            order=0,
+            raw_article_id=7,
+            content_hash="hash",
+            kind="paragraph",
+            text="扫描正文",
+            location={
+                "format": "png",
+                "bbox": [120, 160, 240, 200],
+                "image_size": [1200, 1600],
+            },
+        )
+        with (
+            patch("backend.parsers.pdf.subprocess.run") as run,
+            patch("backend.parsers.png.extract_png") as ocr,
+        ):
+            run.side_effect = [_completed(mixed), _completed(_png_bytes(1200, 1600))]
+            ocr.return_value = ExtractionResult(blocks=[ocr_block])
+            result = extract_pdf(_article(b"%PDF-fake", "pdf"))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args_list[1].args[0][:4], ["pdftoppm", "-f", "2", "-l"])
+        self.assertEqual([block.text for block in result.blocks], ["Normal text", "扫描正文"])
+        self.assertEqual(result.blocks[0].location["page"], 1)
+        self.assertEqual(result.blocks[1].location["format"], "pdf")
+        self.assertEqual(result.blocks[1].location["page"], 2)
+        self.assertEqual(result.blocks[1].location["bbox"], [60.0, 80.0, 120.0, 100.0])
+        self.assertEqual(result.blocks[1].location["page_size"], [600.0, 800.0])
+        self.assertEqual([issue.page for issue in result.issues if issue.code == "pdf_ocr_fallback"], [2])
+
     def test_command_failure_falls_back_to_text(self) -> None:
         """命令失败后调用 -layout 回退并保留部分正文。"""
         failure = subprocess.CalledProcessError(1, ["pdftotext"], stderr=b"bad")
@@ -413,7 +513,7 @@ class PDFExtractTests(unittest.TestCase):
         )
         with patch("backend.parsers.pdf.subprocess.run") as run:
             run.return_value = _completed(empty)
-            result = extract_pdf(_article(b"%PDF-fake", "pdf"))
+            result = extract_pdf(_article(b"%PDF-fake", "pdf"), allow_ocr=False)
         self.assertEqual(result.blocks, [])
         self.assertEqual([issue.code for issue in result.issues], ["pdf_text_empty"])
         self.assertEqual(run.call_count, 1)
@@ -440,6 +540,30 @@ class PNGExtractTests(unittest.TestCase):
         self.assertEqual([issue.code for issue in result.issues], ["ocr_review"])
         self.assertIn("看多", result.issues[0].detail)
         self.assertEqual(result.issues[0].page, 1)
+
+    def test_png_strategy_table(self) -> None:
+        """PNG OCR 词框可还原与 PDF 相同的周期单元格。"""
+        with patch("backend.parsers.png.subprocess.run") as run:
+            run.return_value = _completed(_strategy_tesseract_tsv())
+            result = extract_png(_article(_png_bytes(), "png"))
+        cells = {
+            ((block.table or {})["row_label"], (block.table or {})["headers"][0]): block
+            for block in result.blocks
+            if block.kind == "table_cell"
+        }
+        self.assertEqual(cells[("铜", "日内")].text, "震荡偏强")
+        self.assertEqual(cells[("铜", "短期")].text, "上涨")
+        self.assertEqual(cells[("铜", "中期")].text, "震荡")
+        self.assertEqual(cells[("铜", "短期")].table["contract_text"], "2404")
+        self.assertEqual(cells[("铜", "短期")].location["bbox"], [40, 40, 60, 50])
+        self.assertEqual(cells[("铜", "短期")].location["image_size"], [640, 480])
+
+    def test_zero_dimension_png_is_rejected(self) -> None:
+        """零宽或零高图片不进入 OCR。"""
+        with patch("backend.parsers.png.subprocess.run") as run:
+            result = extract_png(_article(_png_bytes(width=0), "png"))
+        run.assert_not_called()
+        self.assertEqual([issue.code for issue in result.issues], ["png_corrupt"])
 
     def test_corrupt_png(self) -> None:
         """签名或 IHDR 无效时不调用 OCR。"""
@@ -524,6 +648,48 @@ class TableRowLabelFallbackTest(unittest.TestCase):
         self.assertEqual(analysis.table["row_label"], "股指")
         self.assertEqual(analysis.table["row"], 2)
         self.assertEqual(analysis.table["col"], 2)
+class PDFTableGridTests(unittest.TestCase):
+    """PDF 表格词框分配测试。"""
+
+    def test_word_center_assigned_to_row_and_column(self) -> None:
+        """根据词框中心点，将词分配到正确的行列。"""
+        from backend.parsers.pdf import group_words
+
+        words = [
+            {
+                "text": "上涨",
+                "bbox": [164.45, 225.569, 183.05, 234.569],
+            }
+        ]
+
+        cells = group_words(
+            words,
+            [210, 243],
+            [130, 153, 190, 225],
+        )
+
+        self.assertEqual(cells[1, 2], words)
+
+
+
+    def test_column_edges_follow_sorted_header_centers(self) -> None:
+        """乱序表头按横坐标排序，相邻中心的中点成为列边界。"""
+        from backend.parsers.pdf import build_column_edges, group_words
+
+        headers = [
+            {"text": "品种", "bbox": [0, 0, 20, 10]},
+            {"text": "日内", "bbox": [60, 0, 80, 10]},
+            {"text": "短期", "bbox": [20, 0, 40, 10]},
+            {"text": "中期", "bbox": [40, 0, 60, 10]},
+        ]
+        edges = build_column_edges(headers, 0, 80)
+        self.assertEqual(edges, [0, 20, 40, 60, 80])
+        cells = group_words(
+            [{"text": "上涨", "bbox": [25, 12, 35, 20]}],
+            [10, 25],
+            edges,
+        )
+        self.assertEqual([word["text"] for word in cells[1, 2]], ["上涨"])
 
 
 if __name__ == "__main__":
