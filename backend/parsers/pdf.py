@@ -432,14 +432,23 @@ def extract_pdf(
 
     blocks: list[Block] = []
     for page in pages:
-        if allow_ocr and _page_needs_ocr(page):
+        needs_ocr = allow_ocr and _page_needs_ocr(page)
+        if needs_ocr:
             ocr_blocks, ocr_issues = _ocr_pdf_page(article, page, timeout)
-            blocks.extend(ocr_blocks)
             issues.extend(ocr_issues)
             if ocr_blocks:
+                blocks.extend(ocr_blocks)
                 continue
-        if not allow_ocr or not _page_needs_ocr(page):
-            blocks.extend(_page_blocks(page, article))
+        fallback_blocks = _page_blocks(page, article)
+        if needs_ocr and fallback_blocks:
+            issues.append(
+                Issue(
+                    "pdf_text_fallback",
+                    page["page"],
+                    "OCR 未返回文本，保留可读的文字层",
+                )
+            )
+        blocks.extend(fallback_blocks)
     blocks = _clean_page_furniture(blocks)
     if not blocks:
         issues.append(Issue("pdf_text_empty", None, "PDF 没有可读取的文字层"))
