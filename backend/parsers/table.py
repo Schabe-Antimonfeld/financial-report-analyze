@@ -135,6 +135,17 @@ def _table_right(
     return data_right
 
 
+def _right_boundary(
+    header_row: list[dict[str, Any]], last_header: dict[str, Any]
+) -> float | None:
+    """Use the next header on the same row to bound the final period column."""
+    edge = last_header["bbox"][2]
+    neighbor = next((word for word in header_row if word["bbox"][0] >= edge), None)
+    if neighbor is None:
+        return None
+    return max(edge, (_center_x(last_header) + _center_x(neighbor)) / 2)
+
+
 def _visual_rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """把不同 XML/OCR 行中的词按纵向位置重新组成视觉行。"""
     rows: list[list[dict[str, Any]]] = []
@@ -207,6 +218,7 @@ def extract_strategy_table(
         if len(centers) < 2:
             continue
         first_division = (centers[0] + centers[1]) / 2
+        right_boundary = _right_boundary(header_row, headers[-1])
         anchors: list[dict[str, Any]] = []
         for row in rows[header_index + 1 :]:
             if anchors:
@@ -217,7 +229,11 @@ def extract_strategy_table(
             if label is None:
                 continue
             product, contract, label_words = label
-            period_words = [word for word in row if word not in label_words]
+            period_words = [
+                word for word in row
+                if word not in label_words
+                and (right_boundary is None or _center_x(word) <= right_boundary)
+            ]
             if not any(
                 direction in _join_text(period_words)
                 for direction in DIRECTION_WORDS
@@ -243,7 +259,7 @@ def extract_strategy_table(
             [header["bbox"][0]]
             + [word["bbox"][0] for anchor in anchors for word in anchor["label_words"]]
         )
-        table_right = _table_right(headers, anchors)
+        table_right = right_boundary if right_boundary is not None else _table_right(headers, anchors)
         try:
             column_edges = build_column_edges(headers, table_left, table_right)
         except ValueError:
