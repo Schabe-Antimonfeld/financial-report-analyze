@@ -62,6 +62,22 @@ def _center_y(word: dict[str, Any]) -> float:
     return (word["bbox"][1] + word["bbox"][3]) / 2
 
 
+def _typical_height(words: list[dict[str, Any]]) -> float:
+    """取词框高度的中位数，作为当前坐标系的长度基准。
+
+    PDF 词框单位是点，300 DPI 派生 PNG 的词框单位是像素，两者相差约
+    4.17 倍，因此行距阈值不能写死成点值。
+    """
+    heights = sorted(
+        word["bbox"][3] - word["bbox"][1]
+        for word in words
+        if word["bbox"][3] > word["bbox"][1]
+    )
+    if not heights:
+        return 10.0
+    return heights[len(heights) // 2]
+
+
 def _join_text(words: list[dict[str, Any]]) -> str:
     """按从上到下、从左到右的顺序拼接单元格文字。"""
     pieces: list[str] = []
@@ -98,6 +114,25 @@ def _bbox_union(words: list[dict[str, Any]]) -> list[float | int]:
         max(word["bbox"][2] for word in words),
         max(word["bbox"][3] for word in words),
     ]
+
+
+def _table_right(
+    headers: list[dict[str, Any]],
+    anchors: list[dict[str, Any]],
+) -> float:
+    """取表头右边界与数据行右延展中的较大值。
+
+    最右列的取值可能比表头文字更宽，或左对齐在表头文字右侧；只用表头
+    文字的右边界会把这类值排除在表外，变成普通正文。
+    """
+    header_right = max(word["bbox"][2] for word in headers)
+    last_center = max(_center_x(word) for word in headers)
+    data_right = header_right
+    for anchor in anchors:
+        for word in anchor["row"]:
+            if _center_x(word) > last_center:
+                data_right = max(data_right, word["bbox"][2])
+    return data_right
 
 
 def _visual_rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
@@ -153,6 +188,9 @@ def extract_strategy_table(
     只有首列包含品种/合约且周期列存在方向词时才接受数据行，降低误判。
     """
     rows = _visual_rows(words)
+    unit = _typical_height(words)
+    default_gap = unit * 2.5
+    max_gap = max(unit * 8.0, default_gap * 3.0)
     best: dict[str, Any] | None = None
     for header_index, header_row in enumerate(rows):
         headers = [
@@ -173,7 +211,7 @@ def extract_strategy_table(
         for row in rows[header_index + 1 :]:
             if anchors:
                 gap = _center_y(row[0]) - anchors[-1]["center"]
-                if gap > max(80.0, anchors[-1].get("row_gap", 25.0) * 3):
+                if gap > max(max_gap, anchors[-1].get("row_gap", default_gap) * 3):
                     break
             label = _row_label(row, first_division)
             if label is None:
@@ -187,7 +225,7 @@ def extract_strategy_table(
                 continue
             center = sum(_center_y(word) for word in label_words) / len(label_words)
             previous_center = anchors[-1]["center"] if anchors else None
-            row_gap = center - previous_center if previous_center is not None else 25.0
+            row_gap = center - previous_center if previous_center is not None else default_gap
             anchors.append(
                 {
                     "row": row,
@@ -205,7 +243,7 @@ def extract_strategy_table(
             [header["bbox"][0]]
             + [word["bbox"][0] for anchor in anchors for word in anchor["label_words"]]
         )
-        table_right = max(word["bbox"][2] for word in headers)
+        table_right = _table_right(headers, anchors)
         try:
             column_edges = build_column_edges(headers, table_left, table_right)
         except ValueError:
