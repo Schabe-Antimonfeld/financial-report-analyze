@@ -165,28 +165,13 @@ def _visual_rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return rows
 
 
-def _row_label(
-    row: list[dict[str, Any]],
-    first_division: float,
-) -> tuple[str, str | None, list[dict[str, Any]]] | None:
-    label_words = [word for word in row if _center_x(word) < first_division]
-    if not label_words:
-        return None
-    label = _join_text(label_words)
-    compact = re.sub(r"\s+", "", label)
-    if not compact or any(word in compact for word in STOP_ROW_WORDS):
-        return None
-    match = CONTRACT.search(compact)
+def _row_label(text: str) -> tuple[str, str | None] | None:
+    match = CONTRACT.search(text)
     if match:
-        product = (compact[: match.start()] + compact[match.end() :]).strip(" :-") or compact
-        return product, match.group(0), label_words
-    other_text = _join_text([word for word in row if word not in label_words])
-    if (
-        re.fullmatch(r"[\u4e00-\u9fffA-Za-z]{1,12}", compact)
-        and compact not in FIRST_HEADERS
-        and any(word in other_text for word in DIRECTION_WORDS)
-    ):
-        return compact, None, label_words
+        product = (text[: match.start()] + text[match.end() :]).strip(" :-") or text
+        return product, match.group(0)
+    if re.fullmatch(r"[\u4e00-\u9fffA-Za-z]{1,12}", text) and text not in FIRST_HEADERS:
+        return text, None
     return None
 
 
@@ -220,15 +205,21 @@ def extract_strategy_table(
         first_division = (centers[0] + centers[1]) / 2
         right_boundary = _right_boundary(header_row, headers[-1])
         anchors: list[dict[str, Any]] = []
+        section_top = None
         for row in rows[header_index + 1 :]:
             if anchors:
                 gap = _center_y(row[0]) - anchors[-1]["center"]
                 if gap > max(max_gap, anchors[-1].get("row_gap", default_gap) * 3):
                     break
-            label = _row_label(row, first_division)
+            label_words = [word for word in row if _center_x(word) < first_division]
+            label_text = re.sub(r"\s+", "", _join_text(label_words))
+            if any(marker in label_text for marker in STOP_ROW_WORDS):
+                section_top = min(word["bbox"][1] for word in row)
+                break
+            label = _row_label(label_text)
             if label is None:
                 continue
-            product, contract, label_words = label
+            product, contract = label
             period_words = [
                 word for word in row
                 if word not in label_words
@@ -271,6 +262,8 @@ def extract_strategy_table(
             following = anchors[index + 1]["center"] if index + 1 < len(anchors) else anchor["center"] + anchor["row_gap"]
             top = (previous + anchor["center"]) / 2
             bottom = (following + anchor["center"]) / 2
+            if section_top is not None:
+                bottom = min(bottom, section_top)
             row_words = [
                 word
                 for word in words

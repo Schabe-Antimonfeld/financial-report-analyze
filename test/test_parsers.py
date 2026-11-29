@@ -963,3 +963,18 @@ def test_strategy_table_last_column_beyond_header() -> None:
     cells = _cells_by_label(table)
     assert ("铜", "日内") in cells
     assert cells[("铜", "日内")]["text"] == "震荡偏强"
+
+
+def test_strategy_table_ends_before_next_section() -> None:
+    words = _strategy_words()
+    section = [
+        {"text": "后市展望", "bbox": [56, 265, 100, 275]},
+        {"text": "正文导语", "bbox": [165, 265, 200, 275]},
+        {"text": "铁矿2405", "bbox": [92, 285, 128, 295]},
+        {"text": "预计下跌", "bbox": [164, 285, 182, 295]},
+    ]
+    table = extract_strategy_table(words + section)
+    cells = _cells_by_label(table)
+    assert {label for label, _header in cells} == {"铜", "锌"}
+    assert cells[("锌", "短期")]["text"] == "下跌"
+    assert all(id(word) not in table["consumed"] for word in section)
