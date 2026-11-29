@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import unittest
+from dataclasses import replace
 from typing import Any
 
 from backend.models import Block, RawArticle, ReportMetadata
@@ -56,7 +57,7 @@ def _article(
     return RawArticle(
         article_id=1,
         relative_path=relative_path,
-        content_hash="b" * 64,
+        content_hash="a" * 64,
         format="docx",
         content=b"test",
         collected_on=collected_on,
@@ -123,7 +124,7 @@ class TestExtractMetadata(unittest.TestCase):
         )
         self.assertEqual(metadata.issues, [])
 
-    def test_title_date_sets_publication(self) -> None:
+    def test_title_date_retains_title_source(self) -> None:
         """标题中的 ISO 日期作为发布日。"""
         article = _article(
             relative_path="研报/铜早报.docx",
@@ -135,7 +136,7 @@ class TestExtractMetadata(unittest.TestCase):
         ]
         metadata = extract_metadata(article, blocks)
         self.assertEqual(metadata.published_on, datetime.date(2024, 3, 1))
-        self.assertEqual(metadata.date_source, "publication")
+        self.assertEqual(metadata.date_source, "title")
         self.assertEqual(
             metadata.field_sources["published_on"],
             {"block_id": "b-0001"},
@@ -164,6 +165,19 @@ class TestExtractMetadata(unittest.TestCase):
         self.assertTrue(
             any(issue.code == "metadata_review" for issue in metadata.issues)
         )
+
+    def test_explicit_publication_beats_title_and_attachment_dates(self) -> None:
+        article = _article(collected_on=datetime.date(2024, 3, 1))
+        blocks = [
+            _block("heading", 1, "heading", "2024-02-29 铜日报"),
+            _block("published", 2, "metadata", "发布时间：2024-02-29T18:00:00Z"),
+            replace(_block("attachment", 0, "metadata", "发布日期：2024-01-01"), raw_article_id=2),
+        ]
+        metadata = extract_metadata(article, blocks)
+        self.assertEqual(metadata.date_source, "publication")
+        self.assertEqual(metadata.published_on, datetime.date(2024, 3, 1))
+        self.assertEqual(metadata.field_sources["published_on"]["block_id"], "published")
+        self.assertEqual([issue.code for issue in metadata.issues], ["metadata_review"])
 
 
 class TestExtractOpinions(unittest.TestCase):
@@ -300,6 +314,42 @@ class TestExtractOpinions(unittest.TestCase):
             {item["direction"] for item in scope.conditions},
             {"bullish", "bearish"},
         )
+        self.assertFalse(_fallback_eligible(scope))
+
+    def test_otherwise_retains_scope_and_original_premise(self):
+        text = "本周CU2404若不再回落且突破70,000，则看涨，否则看跌。"
+        block = _block("condition", 1, "paragraph", text, heading_path=["铜"])
+        [scope] = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual((scope.scope_id, scope.statement_type, scope.direction),
+                         ("cu|CU2404|week:this", "scenario", None))
+        self.assertEqual([(item["condition"], item["direction"]) for item in scope.conditions],
+                         [("不再回落且突破70,000", "bullish"), ("否则", "bearish")])
+        self.assertTrue(all(item.quote in text for item in scope.evidence))
+        self.assertFalse(_fallback_eligible(scope))
+
+    def test_fundamental_clause_only_supplies_a_reason(self):
+        text = "预计铜价上涨，精铜库存将回落。"
+        [scope] = extract_opinions(
+            [_block("forecast", 1, "paragraph", text)], ReportMetadata()
+        ).scopes
+        self.assertEqual(scope.direction, "bullish")
+        self.assertEqual([(item.kind, item.quote) for item in scope.evidence],
+                         [("outlook", "预计铜价上涨"), ("reason", "精铜库存将回落")])
+
+    def test_period_definitions_and_czce_contract_use_existing_scope_keys(self):
+        blocks = [
+            _block("period", 1, "paragraph", "中期为三周至两月。"),
+            _block("forecast", 2, "paragraph", "预计中期TA405下跌。"),
+        ]
+        [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+        self.assertEqual((scope.scope_id, scope.period_definition, scope.direction),
+                         ("ta|TA405|medium_term", "3w–2mo", "bearish"))
+
+    def test_forecast_without_location_remains_under_review(self):
+        block = replace(_block("forecast", 1, "paragraph", "预计铁矿石上涨。"), location={})
+        [scope] = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual((scope.direction, scope.review_state, scope.reason_code),
+                         (None, "review", "no_evidence"))
         self.assertFalse(_fallback_eligible(scope))
 
     def test_negated_view_is_never_inverted(self) -> None:

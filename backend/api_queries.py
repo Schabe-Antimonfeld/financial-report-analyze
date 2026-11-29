@@ -14,8 +14,7 @@ from typing import Any
 
 from backend.config import Settings, get_settings
 from backend.db import open_connection
-from backend.errors import CursorError
-from backend.repository import load_article
+from backend.errors import ArticleNotFoundError, CursorError, QueryLimitError
 from backend.textutil import canonical_json, sha256_hex
 
 UNKNOWN_SORT_DAY = datetime.date(1000, 1, 1)
@@ -520,6 +519,10 @@ def get_trend_points(
     :return: ``{"source": source, "points": [...]}``。
     """
     settings = settings or get_settings()
+    if (to_date - from_date).days >= settings.api_max_trend_days:
+        raise QueryLimitError(
+            f"趋势日期范围最多 {settings.api_max_trend_days} 天", code="trend_range_too_large"
+        )
     conditions = [
         "o.product_id = %s",
         "o.period_key = %s",
@@ -547,7 +550,9 @@ def get_trend_points(
         JOIN reports AS r ON r.id = o.report_id
         WHERE {' AND '.join(conditions)}
         ORDER BY o.sort_day, o.id
+        LIMIT %s
     """
+    parameters.append(settings.api_max_trend_rows + 1)
     with open_connection(settings, autocommit=True) as connection:
         cursor = connection.cursor(dictionary=True)
         try:
@@ -555,6 +560,8 @@ def get_trend_points(
             rows = cursor.fetchall()
         finally:
             cursor.close()
+    if len(rows) > settings.api_max_trend_rows:
+        raise QueryLimitError("趋势结果过多，请缩小查询范围", code="trend_rows_exceeded")
     return {"source": source, "points": aggregate_trends(rows)}
 
 
@@ -572,42 +579,56 @@ def get_evidence_source(
     :raises ArticleNotFoundError: 原文版本已不可读。
     """
     settings = settings or get_settings()
-    with open_connection(settings, autocommit=True) as connection:
-        cursor = connection.cursor(dictionary=True)
-        try:
-            cursor.execute(
-                """
-                SELECT id, raw_article_id, LOWER(HEX(content_hash)) AS content_hash,
-                       quote, location
-                FROM opinion_evidence
-                WHERE id = %s
-                """,
-                (evidence_id,),
-            )
-            row = cursor.fetchone()
-        finally:
-            cursor.close()
-    if row is None:
-        return None
-    article = load_article(
-        int(row["raw_article_id"]),
-        str(row["content_hash"]),
-        settings=settings,
-    )
-    location = _json_value(row["location"]) or {}
-    heading_path = location.get("heading_path") or []
     media_types = {
         "pdf": "application/pdf",
         "png": "image/png",
         "html": "application/json",
     }
+    content = b""
+    with open_connection(settings, autocommit=True) as connection:
+        cursor = connection.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                """
+                SELECT HEX(e.content_hash) AS content_hash, e.quote, e.location,
+                       c.file_format, c.byte_size
+                FROM opinion_evidence AS e
+                JOIN raw_article_versions AS v
+                  ON v.article_id = e.raw_article_id AND v.content_hash = e.content_hash
+                JOIN raw_contents AS c ON c.content_hash = v.content_hash
+                WHERE e.id = %s
+                """,
+                (evidence_id,),
+            )
+            row = cursor.fetchone()
+            if row is None or row["file_format"] not in media_types:
+                return None
+            if row["file_format"] != "html":
+                limit = settings.api_max_source_bytes
+                if row["byte_size"] > limit:
+                    raise QueryLimitError("证据原文超过下载大小上限", code="source_too_large")
+                cursor.execute(
+                    """
+                    SELECT content FROM raw_contents
+                    WHERE content_hash = UNHEX(%s) AND OCTET_LENGTH(content) <= %s
+                    """,
+                    (row["content_hash"], limit),
+                )
+                blob = cursor.fetchone()
+                if blob is None:
+                    raise ArticleNotFoundError("证据原文不可读取")
+                content = bytes(blob["content"])
+        finally:
+            cursor.close()
+    location = _json_value(row["location"]) or {}
+    heading_path = location.get("heading_path") or []
     return {
-        "format": article.format,
-        "content": article.content,
+        "format": row["file_format"],
+        "content": content,
         "quote": row["quote"],
         "heading_path": heading_path,
         "location": location,
-        "media_type": media_types.get(article.format, "application/octet-stream"),
+        "media_type": media_types[row["file_format"]],
     }
 
 

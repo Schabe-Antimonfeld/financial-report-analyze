@@ -14,6 +14,7 @@ import datetime
 import hashlib
 import logging
 from collections.abc import Iterable, Iterator
+from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
 
@@ -139,7 +140,11 @@ def ingest_file(
     store = _store_module()
     source = store.read_file(Path(path), root)
     with open_connection(active_settings) as connection:
-        article_id, status = store.store_source(connection, source)
+        return _write_source(store, connection, source)
+
+
+def _write_source(store: Any, connection: Any, source: Any) -> IngestResult:
+    article_id, status = store.store_source(connection, source)
     LOGGER.info(
         "导入完成：path=%s id=%s status=%s",
         source.relative_path,
@@ -156,6 +161,30 @@ def ingest_file(
     )
 
 
+def _ingest_batch(
+    paths: Iterable[str | Path], root: Path | None, settings: Settings | None
+) -> Iterator[tuple[str | Path, IngestResult | Exception]]:
+    with ExitStack() as session:
+        connection = None
+        for path in paths:
+            try:
+                settings = settings or get_settings()
+                store = _store_module()
+                source = store.read_file(Path(path), root or settings.data_root)
+                if connection is None:
+                    connection = session.enter_context(open_connection(settings))
+                try:
+                    result = _write_source(store, connection, source)
+                except Exception:
+                    session.close()
+                    connection = None
+                    raise
+            except Exception as error:
+                yield path, error
+            else:
+                yield path, result
+
+
 def ingest_paths(
     paths: Iterable[str | Path],
     *,
@@ -169,16 +198,16 @@ def ingest_paths(
     :param settings: 运行配置。
     :return: 逐篇导入结果。
     """
-    for path in paths:
-        try:
-            yield ingest_file(path, data_root=data_root, settings=settings)
-        except Exception as error:  # noqa: BLE001 - 批处理需要继续下一篇
-            LOGGER.exception("导入失败：%s", path)
+    for path, result in _ingest_batch(paths, data_root, settings):
+        if isinstance(result, Exception):
+            LOGGER.error("导入失败：%s", path, exc_info=result)
             yield IngestResult(
                 relative_path=Path(path).name,
                 status="failed",
-                error_code=getattr(error, "code", type(error).__name__.lower()),
+                error_code=getattr(result, "code", type(result).__name__.lower()),
             )
+        else:
+            yield result
 
 
 def load_article(
@@ -209,7 +238,7 @@ def load_article(
         statement = """
             SELECT a.id, a.relative_path, LOWER(HEX(a.content_hash)) AS content_hash,
                    c.file_format, c.content, c.format_issue,
-                   a.collected_on, a.institution_hint, a.extension_mismatch
+                   a.collected_on, a.institution_hint, a.declared_extension
             FROM raw_articles AS a
             JOIN raw_contents AS c ON c.content_hash = a.content_hash
             WHERE a.id = %s
@@ -219,7 +248,7 @@ def load_article(
         statement = """
             SELECT a.id, a.relative_path, LOWER(HEX(c.content_hash)) AS content_hash,
                    c.file_format, c.content, c.format_issue,
-                   a.collected_on, a.institution_hint, a.extension_mismatch
+                   a.collected_on, a.institution_hint, a.declared_extension
             FROM raw_articles AS a
             JOIN raw_article_versions AS v ON v.article_id = a.id
             JOIN raw_contents AS c ON c.content_hash = v.content_hash
@@ -236,6 +265,7 @@ def load_article(
             cursor.close()
     if row is None:
         raise ArticleNotFoundError(f"找不到文章：{article_id}")
+    extension = row["declared_extension"]
     return RawArticle(
         article_id=int(row["id"]),
         relative_path=str(row["relative_path"]),
@@ -245,7 +275,7 @@ def load_article(
         collected_on=_as_date(row["collected_on"]),
         institution_hint=row["institution_hint"],
         format_issue=row["format_issue"],
-        extension_mismatch=bool(row["extension_mismatch"]),
+        extension_mismatch=_extension_mismatch(row["file_format"], "html" if extension == "htm" else extension),
     )
 
 

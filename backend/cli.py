@@ -30,7 +30,7 @@ from backend.pipeline import (
     preview_scope,
     preview_tasks,
 )
-from backend.repository import ingest_file, iter_discovered_files, probe_file
+from backend.repository import _ingest_batch, iter_discovered_files, probe_file
 
 LOGGER = logging.getLogger(__name__)
 
@@ -175,20 +175,18 @@ def run_ingest(args: argparse.Namespace, settings: Settings) -> int:
         return 0
 
     failures = 0
-    for path in targets:
-        try:
-            result = ingest_file(path, data_root=data_root, settings=settings)
-        except Exception as error:  # noqa: BLE001 - 单篇失败继续下一篇
-            if isinstance(error, BackendError):
-                LOGGER.error("导入失败：%s %s", path, error.message)
+    for path, result in _ingest_batch(targets, data_root, settings):
+        if isinstance(result, Exception):
+            if isinstance(result, BackendError):
+                LOGGER.error("导入失败：%s %s", path, result.message)
             else:
-                LOGGER.exception("导入失败：%s", path)
+                LOGGER.error("导入失败：%s", path, exc_info=result)
             failures += 1
             _print_json(
                 {
                     "relative_path": str(path),
                     "status": "failed",
-                    "error_code": getattr(error, "code", "ingest_failed"),
+                    "error_code": getattr(result, "code", "ingest_failed"),
                 }
             )
             continue

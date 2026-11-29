@@ -12,14 +12,14 @@ import logging
 from typing import Any
 
 from backend.config import Settings, get_settings
-from backend.db import open_connection, transaction
+from backend.db import open_connection
 from backend.errors import (
     DatabaseOperationError,
     STATUS_FAILED,
     STATUS_SAVED,
     STATUS_STALE,
 )
-from backend.models import AnalysisResult, SaveResult, ScopeResult
+from backend.models import AnalysisResult, InputPart, SaveResult, ScopeResult
 from backend.repository import path_key_of
 from backend.textutil import canonical_json, sha256_hex
 
@@ -142,7 +142,7 @@ def finish_attempt(
                 UPDATE analysis_attempts
                 SET status = %s, error_code = %s, result_count = %s,
                     finished_at = NOW()
-                WHERE id = %s
+                WHERE id = %s AND status NOT IN ('saved', 'stale')
                 """,
                 (status, error_code, result_count, attempt_id),
             )
@@ -269,44 +269,47 @@ def _lock_input_versions(
     :param result: 分析结果。
     :return: 输入仍然有效时为 ``True``；有版本变化或缺失附件已入库时为 ``False``。
     """
-    article_ids = [
+    article_ids = sorted({
         part.article_id
         for part in result.input_parts
         if part.article_id is not None
-    ]
-    current: dict[int, str] = {}
+    })
+    current: dict[int, tuple[str, str]] = {}
     if article_ids:
         placeholders = ", ".join(["%s"] * len(article_ids))
         cursor.execute(
-            f"SELECT id, LOWER(HEX(content_hash)) AS content_hash "
-            f"FROM raw_articles WHERE id IN ({placeholders}) FOR UPDATE",
+            f"SELECT id, relative_path, LOWER(HEX(content_hash)) AS content_hash "
+            f"FROM raw_articles WHERE id IN ({placeholders}) ORDER BY id FOR UPDATE",
             tuple(article_ids),
         )
         current = {
-            int(row["id"]): str(row["content_hash"]) for row in cursor.fetchall()
+            int(row["id"]): (row["relative_path"], row["content_hash"])
+            for row in cursor.fetchall()
         }
     for part in result.input_parts:
-        if part.article_id is None:
-            if part.relative_path and _attachment_registered(cursor, part.relative_path):
-                LOGGER.info("缺失附件已入库，结果过期：%s", part.relative_path)
-                return False
-            continue
-        if current.get(part.article_id) != part.content_hash:
+        if part.article_id is not None and current.get(part.article_id) != (
+            part.relative_path, part.content_hash.lower()
+        ):
             LOGGER.info("原文版本已变化，结果过期：article_id=%s", part.article_id)
+            return False
+    missing = sorted(path_key_of(part.relative_path) for part in result.input_parts if part.article_id is None)
+    for key in missing:
+        if _attachment_registered(cursor, key):
+            LOGGER.info("缺失附件已入库，结果过期：article_id=%s", result.article_id)
             return False
     return True
 
 
-def _attachment_registered(cursor: Any, relative_path: str) -> bool:
+def _attachment_registered(cursor: Any, path_key: bytes) -> bool:
     """检查此前缺失的附件是否已入库。
 
     :param cursor: 事务游标。
-    :param relative_path: 附件规范相对路径。
+    :param path_key: 附件规范相对路径的摘要。
     :return: 已登记时为 ``True``。
     """
     cursor.execute(
         "SELECT id FROM raw_articles WHERE path_key = %s FOR UPDATE",
-        (path_key_of(relative_path),),
+        (path_key,),
     )
     return cursor.fetchone() is not None
 
@@ -314,6 +317,8 @@ def _attachment_registered(cursor: Any, relative_path: str) -> bool:
 def _upsert_report(
     cursor: Any,
     result: AnalysisResult,
+    main: InputPart,
+    existing: dict[str, Any] | None,
 ) -> int:
     """按主文章登记或更新报告行。
 
@@ -333,23 +338,13 @@ def _upsert_report(
         [part.to_dict() for part in result.input_parts], ensure_ascii=False
     )
     metadata_review = bool(metadata.issues) if metadata else False
-    main_hash = next(
-        (
-            part.content_hash
-            for part in result.input_parts
-            if part.role == "main"
-        ),
-        None,
-    )
-
-    cursor.execute(
-        """
-        SELECT id, committed_attempt_id FROM reports
-        WHERE raw_article_id = %s FOR UPDATE
-        """,
-        (result.article_id,),
-    )
-    existing = cursor.fetchone()
+    main_hash = bytes.fromhex(main.content_hash)
+    if date_source == "directory" and not metadata_review:
+        cursor.execute(
+            "SELECT COUNT(DISTINCT collected_on) AS dates FROM raw_articles WHERE content_hash = %s",
+            (main_hash,),
+        )
+        metadata_review = cursor.fetchone()["dates"] > 1
     if existing is None:
         cursor.execute(
             """
@@ -362,7 +357,7 @@ def _upsert_report(
             """,
             (
                 result.article_id,
-                bytes.fromhex(main_hash) if main_hash else None,
+                main_hash,
                 bytes.fromhex(result.input_hash),
                 input_parts_json,
                 institution,
@@ -378,13 +373,6 @@ def _upsert_report(
         return int(cursor.lastrowid)
 
     report_id = int(existing["id"])
-    committed = existing["committed_attempt_id"]
-    if (
-        committed is not None
-        and result.attempt_id is not None
-        and int(committed) > int(result.attempt_id)
-    ):
-        raise StaleReportError("已有更新的一次分析提交")
     cursor.execute(
         """
         UPDATE reports
@@ -395,7 +383,7 @@ def _upsert_report(
         WHERE id = %s
         """,
         (
-            bytes.fromhex(main_hash) if main_hash else None,
+            main_hash,
             bytes.fromhex(result.input_hash),
             input_parts_json,
             institution,
@@ -499,6 +487,82 @@ def _write_scope(
     return opinion_id
 
 
+def _digest(value: str) -> bytes:
+    if len(value) != 64:
+        raise ValueError("Expected a 64-character SHA-256 hash")
+    digest = bytes.fromhex(value)
+    if len(digest) != 32:
+        raise ValueError("Expected a 32-byte SHA-256 hash")
+    return digest
+
+
+def _validate_inputs(result: AnalysisResult) -> InputPart:
+    main = [part for part in result.input_parts if part.role == "main"]
+    if len(main) != 1 or main[0].article_id != result.article_id or main[0].content_hash is None:
+        raise ValueError("Expected exactly one captured version of the main article")
+    if not result.attempt_id or not result.analyzer_version:
+        raise ValueError("Expected a registered analysis attempt")
+    paths = set()
+    for part in result.input_parts:
+        if part.role not in ("main", "attachment") or part.relative_path in paths:
+            raise ValueError("Invalid role or repeated input path")
+        if any(piece in ("", ".", "..") for piece in part.relative_path.split("/")) or any(
+            char in part.relative_path for char in ("\\", ":", "\x00")
+        ):
+            raise ValueError("Input paths must be canonical relative paths")
+        paths.add(part.relative_path)
+        if (part.article_id is None) != (part.content_hash is None):
+            raise ValueError("An input needs both its article ID and hash")
+        if part.content_hash is not None:
+            _digest(part.content_hash)
+    expected = compute_input_hash([part.to_dict() for part in result.input_parts])
+    if _digest(result.input_hash).hex() != expected:
+        raise ValueError("The fingerprint does not match the captured inputs")
+    return main[0]
+
+
+def _validate_scopes(result: AnalysisResult) -> list[tuple[str, str, str]]:
+    versions = {
+        (part.article_id, _digest(part.content_hash))
+        for part in result.input_parts if part.content_hash is not None
+    }
+    keys = [
+        (scope.product_id, (scope.contract or "").upper(), scope.period_key)
+        for scope in result.scopes
+    ]
+    if len(set(keys)) != len(keys):
+        raise ValueError("Duplicate opinion scope")
+    for scope in result.scopes:
+        for evidence in scope.evidence:
+            if (evidence.raw_article_id, _digest(evidence.content_hash)) not in versions:
+                raise ValueError("Evidence version is outside the captured inputs")
+    return keys
+
+
+def _record_unsaved(
+    result: AnalysisResult, status: str, code: str, settings: Settings
+) -> SaveResult:
+    if result.attempt_id is not None:
+        try:
+            digest = _digest(result.input_hash)
+            with open_connection(settings) as connection, connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    UPDATE analysis_attempts
+                    SET status = %s, error_code = %s, result_count = 0, finished_at = NOW()
+                    WHERE id = %s AND article_id = %s AND input_hash = %s AND analyzer_version = %s
+                      AND status NOT IN ('saved', 'stale')
+                    """,
+                    (status, code, result.attempt_id, result.article_id, digest, result.analyzer_version),
+                )
+                connection.commit()
+        except (TypeError, ValueError):
+            pass
+        except Exception:
+            LOGGER.exception("记录未提交的分析失败：attempt_id=%s", result.attempt_id)
+    return SaveResult(status=status, attempt_id=result.attempt_id, error_code=code)
+
+
 def save_opinions(
     result: AnalysisResult,
     *,
@@ -511,32 +575,25 @@ def save_opinions(
     :return: ``saved``、``stale`` 或 ``failed``。
     """
     settings = settings or get_settings()
-    if not any(part.role == "main" for part in result.input_parts):
-        LOGGER.error("缺少主文输入版本，拒绝写入：article_id=%s", result.article_id)
-        return SaveResult(
-            status=STATUS_FAILED,
-            attempt_id=result.attempt_id,
-            error_code="input_incomplete",
-        )
     try:
-        return _save_with_retry(result, settings)
+        main = _validate_inputs(result)
+    except (TypeError, ValueError) as error:
+        LOGGER.info("分析输入校验失败：%s", error)
+        return _record_unsaved(result, STATUS_FAILED, "input_incomplete", settings)
+    try:
+        return _save_with_retry(result, main, settings)
     except StaleReportError as error:
         LOGGER.info("写入被判定过期：%s", error)
-        return SaveResult(
-            status=STATUS_STALE,
-            attempt_id=result.attempt_id,
-            error_code="input_changed",
-        )
+        return _record_unsaved(result, STATUS_STALE, "input_changed", settings)
+    except (TypeError, ValueError) as error:
+        LOGGER.info("观点结果校验失败：%s", error)
+        return _record_unsaved(result, STATUS_FAILED, "invalid_analysis", settings)
     except Exception as error:  # noqa: BLE001 - 对外只交付失败原因
         LOGGER.exception("写入观点失败：article_id=%s", result.article_id)
-        return SaveResult(
-            status=STATUS_FAILED,
-            attempt_id=result.attempt_id,
-            error_code=getattr(error, "code", "database_error"),
-        )
+        return _record_unsaved(result, STATUS_FAILED, getattr(error, "code", "database_error"), settings)
 
 
-def _save_with_retry(result: AnalysisResult, settings: Settings) -> SaveResult:
+def _save_with_retry(result: AnalysisResult, main: InputPart, settings: Settings) -> SaveResult:
     """执行写入，遇到锁冲突时整笔重试。
 
     :param result: 编排结果。
@@ -547,8 +604,8 @@ def _save_with_retry(result: AnalysisResult, settings: Settings) -> SaveResult:
     last_error: BaseException | None = None
     for attempt in range(1, attempts + 1):
         try:
-            return _save_once(result, settings)
-        except (StaleReportError, DatabaseOperationError):
+            return _save_once(result, main, settings)
+        except (StaleReportError, DatabaseOperationError, TypeError, ValueError):
             raise
         except Exception as error:  # noqa: BLE001 - 按错误号决定是否重试
             from backend.db import is_retryable
@@ -560,46 +617,58 @@ def _save_with_retry(result: AnalysisResult, settings: Settings) -> SaveResult:
     raise DatabaseOperationError(f"写入失败：{last_error}")
 
 
-def _save_once(result: AnalysisResult, settings: Settings) -> SaveResult:
-    """完成一次完整写入事务。
-
-    :param result: 编排结果。
-    :param settings: 运行配置。
-    :return: 写入结果。
-    """
-    with open_connection(settings) as connection:
-        with transaction(connection) as cursor:
-            if not _lock_input_versions(cursor, result):
-                raise StaleReportError("输入版本已变化")
-            report_id = _upsert_report(cursor, result)
-            sort_day = (
-                result.metadata.published_on
-                if result.metadata and result.metadata.published_on
-                else UNKNOWN_SORT_DAY
-            )
-            scope_keys: list[tuple[str, str, str]] = []
-            for scope in result.scopes:
-                scope_keys.append(
-                    (
-                        scope.product_id,
-                        (scope.contract or "").upper(),
-                        scope.period_key,
-                    )
-                )
-                _write_scope(cursor, report_id, scope, sort_day)
-            _delete_missing_opinions(cursor, report_id, scope_keys)
-    if result.attempt_id is not None:
+def _save_once(result: AnalysisResult, main: InputPart, settings: Settings) -> SaveResult:
+    with open_connection(settings) as connection, connection.cursor(dictionary=True) as cursor:
+        connection.start_transaction(isolation_level="REPEATABLE READ")
         try:
-            finish_attempt(
-                result.attempt_id,
-                STATUS_SAVED,
-                result_count=len(result.scopes),
-                settings=settings,
-            )
-        except Exception:  # noqa: BLE001 - 数据已提交，状态更新失败只记日志
-            LOGGER.exception(
-                "更新分析状态失败：attempt_id=%s", result.attempt_id
-            )
+            saved = _save_snapshot(cursor, result, main)
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    return saved
+
+
+def _save_snapshot(cursor: Any, result: AnalysisResult, main: InputPart) -> SaveResult:
+    if not _lock_input_versions(cursor, result):
+        raise StaleReportError("输入版本已变化")
+    cursor.execute(
+        "SELECT id, committed_attempt_id FROM reports WHERE raw_article_id = %s FOR UPDATE",
+        (result.article_id,),
+    )
+    existing = cursor.fetchone()
+    committed = existing["committed_attempt_id"] if existing else None
+    if committed is not None and committed > result.attempt_id:
+        raise StaleReportError("已有更新的一次分析提交")
+    cursor.execute(
+        "SELECT article_id, input_hash, analyzer_version, status "
+        "FROM analysis_attempts WHERE id = %s FOR UPDATE",
+        (result.attempt_id,),
+    )
+    attempt = cursor.fetchone()
+    if not attempt or (
+        attempt["article_id"], attempt["input_hash"], attempt["analyzer_version"]
+    ) != (result.article_id, _digest(result.input_hash), result.analyzer_version):
+        raise ValueError("The attempt does not match this analysis")
+    if attempt["status"] == STATUS_STALE:
+        raise StaleReportError("分析记录已过期")
+    if attempt["status"] == STATUS_SAVED and committed == result.attempt_id:
+        cursor.execute("SELECT COUNT(*) AS total FROM opinions WHERE report_id = %s", (existing["id"],))
+        return SaveResult(STATUS_SAVED, result.attempt_id, existing["id"], cursor.fetchone()["total"])
+
+    scope_keys = _validate_scopes(result)
+    report_id = _upsert_report(cursor, result, main, existing)
+    published = result.metadata.published_on if result.metadata else None
+    for scope in result.scopes:
+        _write_scope(cursor, report_id, scope, published or UNKNOWN_SORT_DAY)
+    _delete_missing_opinions(cursor, report_id, scope_keys)
+    cursor.execute(
+        """
+        UPDATE analysis_attempts SET status = %s, error_code = NULL, result_count = %s, finished_at = NOW()
+        WHERE id = %s
+        """,
+        (STATUS_SAVED, len(scope_keys), result.attempt_id),
+    )
     return SaveResult(
         status=STATUS_SAVED,
         attempt_id=result.attempt_id,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime
 import unittest
+from unittest.mock import patch
 
 from backend.api_queries import (
     OpinionFilters,
@@ -12,8 +13,11 @@ from backend.api_queries import (
     build_opinion_where,
     decode_cursor,
     encode_cursor,
+    get_evidence_source,
+    get_trend_points,
 )
-from backend.errors import CursorError
+from backend.config import Settings
+from backend.errors import CursorError, QueryLimitError
 
 DAY = datetime.date(2024, 3, 1)
 
@@ -243,6 +247,60 @@ class AggregateTrendsTest(unittest.TestCase):
     def test_empty_input_returns_no_points(self) -> None:
         """没有数据时不构造假 0% 点。"""
         self.assertEqual(aggregate_trends([]), [])
+
+
+class QueryLimitTest(unittest.TestCase):
+    def test_trend_rejects_wide_date_range_before_opening_connection(self):
+        with patch("backend.api_queries.open_connection") as connect:
+            with self.assertRaises(QueryLimitError) as raised:
+                get_trend_points(
+                    product_id="cu", period_key="short_term", from_date=DAY,
+                    to_date=DAY + datetime.timedelta(days=7), settings=Settings(api_max_trend_days=7),
+                )
+            connect.assert_not_called()
+        self.assertEqual(raised.exception.code, "trend_range_too_large")
+
+    def test_trend_limits_sql_rows_and_rejects_partial_results(self):
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchall.return_value = [make_row(), make_row()]
+            with self.assertRaises(QueryLimitError) as raised:
+                get_trend_points(
+                    product_id="cu", period_key="short_term", from_date=DAY,
+                    to_date=DAY, settings=Settings(api_max_trend_rows=1),
+                )
+        self.assertEqual(raised.exception.code, "trend_rows_exceeded")
+        self.assertIn("LIMIT %s", cursor.execute.call_args.args[0])
+        self.assertEqual(cursor.execute.call_args.args[1][-1], 2)
+
+    def test_html_excerpt_queries_metadata_only(self):
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.return_value = {
+                "content_hash": "a" * 64, "quote": "Excerpt", "location": '{"heading_path":["Heading"]}',
+                "file_format": "html", "byte_size": 500,
+            }
+            source = get_evidence_source(1, settings=Settings(api_max_source_bytes=100))
+        self.assertEqual((source["quote"], source["heading_path"]), ("Excerpt", ["Heading"]))
+        self.assertEqual(cursor.execute.call_count, 1)
+        self.assertNotIn("c.content,", cursor.execute.call_args.args[0])
+
+    def test_pdf_checks_size_before_requesting_bytes(self):
+        row = {
+            "content_hash": "a" * 64, "quote": "Excerpt", "location": None,
+            "file_format": "pdf", "byte_size": 4,
+        }
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.return_value = row
+            with self.assertRaises(QueryLimitError) as raised:
+                get_evidence_source(1, settings=Settings(api_max_source_bytes=3))
+            self.assertEqual(raised.exception.code, "source_too_large")
+            self.assertEqual(cursor.execute.call_count, 1)
+            cursor.fetchone.side_effect = [row, {"content": b"%PDF"}]
+            source = get_evidence_source(1, settings=Settings(api_max_source_bytes=4))
+        self.assertEqual((source["content"], source["media_type"]), (b"%PDF", "application/pdf"))
+        self.assertEqual(cursor.execute.call_args.args[1], (row["content_hash"], 4))
 
 
 if __name__ == "__main__":

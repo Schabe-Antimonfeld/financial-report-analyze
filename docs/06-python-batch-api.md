@@ -49,13 +49,18 @@ requirements.txt
 
    ```powershell
    Copy-Item config.example.json config.local.json
-   notepad config.local.json      # 填写 database.password、fallback.endpoint 等
+   notepad config.local.json      # 填写数据库连接参数、api.token 等
    ```
 
    - 代码**不读取环境变量**，配置只来自 `config.local.json`；也可以用
      `python -m backend.cli --config 其他路径 ...` 指定。
    - `config.local.json` 已列入 `.gitignore`，不会上传；仓库里只保留空密码的
      `config.example.json`。
+   - 启动查询服务时，使用仅有读取权限的数据库账号，并在本地配置
+     `api.token`。用 `python -c "import secrets; print(secrets.token_urlsafe(32))"`
+     生成令牌。经反向代理对外提供服务时使用 HTTPS，并在可信服务端保存令牌。
+   - 模型兜底默认关闭。启用前确认可向配置的模型服务发送研报片段，配置
+     `fallback.endpoint` 为对应的 HTTPS 地址。
    - 只跑单元测试时不需要这个文件，缺省配置即可通过。
 
    `.gitignore` 至少包含：
@@ -98,6 +103,10 @@ python -m backend.cli api --port 8000
 
 ## 接口
 
+`/health` 和下表的查询接口需要 `Authorization: Bearer <token>`。本地联调可在
+`/docs` 点 **Authorize** 输入令牌。前端通过可信代理转发查询时，由代理在服务端
+附加令牌。避免将共享令牌打包进前端源码。
+
 `GET /health` 返回 `{"status":"ok","database":"ok","reports":N}`；数据库不可用时
 `status` 仍为 `ok`，`database` 为 `unavailable`。
 
@@ -108,11 +117,13 @@ python -m backend.cli api --port 8000
 | `GET /opinion-trends` | 必填 `product_id`、`period_key`、`from_date`、`to_date`；可选 `contract`、`source`、`period_definition` |
 | `GET /evidence/{id}/source` | PDF／PNG 返回文件字节，HTML 返回文本摘录与小节 |
 
+在客户端终端中设置 `REPORTS_API_TOKEN` 后，可以执行以下请求。
+
 ```powershell
-Invoke-RestMethod 'http://127.0.0.1:8000/opinions?product_id=cu&period_key=short_term&from_date=2024-03-01&to_date=2024-03-31&limit=50'
-Invoke-RestMethod 'http://127.0.0.1:8000/opinions/501'
-Invoke-RestMethod 'http://127.0.0.1:8000/opinion-trends?product_id=cu&period_key=short_term&from_date=2024-03-01&to_date=2024-03-31'
-Invoke-RestMethod 'http://127.0.0.1:8000/opinion-trends?...&source=llm'
+$headers = @{ Authorization = "Bearer $env:REPORTS_API_TOKEN" }
+Invoke-RestMethod 'http://127.0.0.1:8000/opinions?product_id=cu&period_key=short_term&from_date=2024-03-01&to_date=2024-03-31&limit=50' -Headers $headers
+Invoke-RestMethod 'http://127.0.0.1:8000/opinions/501' -Headers $headers
+Invoke-RestMethod 'http://127.0.0.1:8000/opinion-trends?product_id=cu&period_key=short_term&from_date=2024-03-01&to_date=2024-03-31' -Headers $headers
 ```
 
 列表响应：
@@ -186,18 +197,25 @@ Invoke-RestMethod 'http://127.0.0.1:8000/opinion-trends?...&source=llm'
 6. 查询排除 `review_state='review'` 与 `reports.metadata_review=1` 的记录，
    日期筛选天然排除发布日期未知的内部占位日期。
 
-证据接口按证据保存的 `raw_article_id + content_hash` 调用
-`load_article(article_id, content_hash)`，只返回该版本字节，不拼接 SQL、不把
-HTML 当页面返回。PDF／PNG 带 `Content-Disposition: inline` 与
-`X-Content-Type-Options: nosniff`。
+证据接口按 `raw_article_id + content_hash` 核对原文版本。HTML 使用已保存的证据
+摘录，不读取原文文件。PDF／PNG 返回对应版本的字节，并带
+`Content-Disposition: inline`、`X-Content-Type-Options: nosniff` 和
+`Cache-Control: private, no-store`。前端用带令牌的请求取得文件后，可生成对象 URL
+用于预览。
+
+默认单进程最多同时处理 4 个查询，趋势最多跨 366 天且最多读取 20,000 行，
+单个证据文件最多 48 MiB。这些上限可以在本地配置的 `api` 段调整。
 
 错误响应统一为 `{"error": 错误码, "detail": 说明}`：
 
 | 状态码 | 场景 |
 | --- | --- |
-| 422 | 日期区间颠倒、枚举非法、`limit` 超上限、游标损坏或筛选已变 |
+| 401 | 查询令牌缺失或无效 |
 | 404 | 观点、证据不存在，或证据原文版本不可读 |
-| 503 | 未设置 `DB_PASSWORD`、驱动缺失、MySQL 连不上 |
+| 413 | 证据文件超过大小上限 |
+| 422 | 日期区间非法、趋势日期或行数超限、枚举非法、`limit` 超上限、游标损坏或筛选已变 |
+| 429 | 查询并发已达到上限 |
+| 503 | 查询令牌或数据库连接尚未配置，或 MySQL 不可用 |
 
 ## 编排流程
 
@@ -235,8 +253,10 @@ HTML 当页面返回。PDF／PNG 带 `Content-Disposition: inline` 与
   `backend/analysis_store.py`。更换规则实现时保持函数签名与 `RuleResult`
   字段不变即可。
 - 阶段 05 的兜底：`plan_fallback`、`infer_direction` 在 `backend/fallback.py`，
-  已实现 SSE 解析、超时、字节上限、引文校验与 `retryable` 标记；接口地址与
-  令牌从 `config.local.json` 的 `fallback` 段读取。
+  接口地址与令牌从 `config.local.json` 的 `fallback` 段读取。连接使用 HTTPS
+  并拒绝重定向。`read_timeout` 限制连接建立后发出请求到读完响应的总时间，
+  `max_response_bytes` 限制解析前读取的 SSE 响应体。引文校验和 `retryable`
+  标记用于后续保存与重试。
 - 阶段 01 的导入：`backend/store.py` 由 1 号维护，`read_file`、`store_source`、
   `discover_files`、`detect_format` 直接复用；`backend/repository.py` 只做连接
   管理、异常转换和两条只读查询（`load_article`、`find_article_id`）。`store.py`
