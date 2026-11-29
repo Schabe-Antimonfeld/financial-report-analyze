@@ -26,7 +26,7 @@ class DatabaseSettings:
     port: int = 3306
     name: str = "futures_reports"
     user: str = "root"
-    password: str = ""
+    password: str = field(default="", repr=False)
     connect_timeout: int = 10
 
     @property
@@ -40,14 +40,14 @@ class FallbackSettings:
     """模型兜底接口配置。"""
 
     endpoint: str = ""
-    api_token: str = ""
+    api_token: str = field(default="", repr=False)
     model_id: str = "course-fallback"
     prompt_version: str = "fallback-v1"
     connect_timeout: float = 10.0
     read_timeout: float = 60.0
     max_response_bytes: int = 262144
     max_fragments: int = 3
-    enabled: bool = True
+    enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,11 @@ class Settings:
     api_page_size: int = 50
     api_max_page_size: int = 100
     api_cors_origins: tuple[str, ...] = ()
+    api_token: str = field(default="", repr=False)
+    api_max_trend_days: int = 366
+    api_max_trend_rows: int = 20_000
+    api_max_source_bytes: int = 48 * 1024 * 1024
+    api_max_concurrent: int = 4
 
     def attachment_limits(self) -> tuple[int, int]:
         """返回附件深度与数量的上限。
@@ -174,6 +179,8 @@ def _number(
     value = section.get(key, default)
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ConfigurationError(f"配置项 {key} 必须是数字")
+    if not 0 < value <= 86_400:
+        raise ConfigurationError(f"配置项 {key} 必须是大于 0 且不超过 86400 的有限数")
     return float(value)
 
 
@@ -239,7 +246,7 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
             fallback_raw, "max_response_bytes", 262144, minimum=1024
         ),
         max_fragments=_integer(fallback_raw, "max_fragments", 3, minimum=1),
-        enabled=_boolean(fallback_raw, "enabled", True),
+        enabled=_boolean(fallback_raw, "enabled", False),
     )
     return Settings(
         database=database,
@@ -257,6 +264,13 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         api_page_size=_integer(api_raw, "page_size", 50, minimum=1),
         api_max_page_size=_integer(api_raw, "max_page_size", 100, minimum=1),
         api_cors_origins=_origins(api_raw, "cors_origins"),
+        api_token=_text(api_raw, "token").strip(),
+        api_max_trend_days=_integer(api_raw, "max_trend_days", 366, minimum=1),
+        api_max_trend_rows=_integer(api_raw, "max_trend_rows", 20_000, minimum=1),
+        api_max_source_bytes=_integer(
+            api_raw, "max_source_bytes", 48 * 1024 * 1024, minimum=1
+        ),
+        api_max_concurrent=_integer(api_raw, "max_concurrent", 4, minimum=1),
     )
 
 

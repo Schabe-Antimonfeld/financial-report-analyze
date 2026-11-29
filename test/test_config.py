@@ -48,14 +48,19 @@ class SettingsTest(unittest.TestCase):
                 "data_root": "D:/data",
                 "max_attachments": 4,
                 "fallback": {
-                    "endpoint": "http://example/stream",
+                    "endpoint": "https://example/stream",
                     "api_token": "token",
                     "enabled": True,
                     "max_fragments": 2,
                 },
                 "api": {
+                    "token": "query-token",
                     "page_size": 20,
                     "max_page_size": 40,
+                    "max_trend_days": 30,
+                    "max_trend_rows": 1000,
+                    "max_source_bytes": 10000,
+                    "max_concurrent": 2,
                     "cors_origins": ["http://localhost:5173"],
                 },
             }
@@ -67,10 +72,16 @@ class SettingsTest(unittest.TestCase):
         self.assertTrue(settings.database.is_password_set)
         self.assertEqual(settings.data_root, Path("D:/data"))
         self.assertEqual(settings.max_attachments, 4)
-        self.assertEqual(settings.fallback.endpoint, "http://example/stream")
+        self.assertEqual(settings.fallback.endpoint, "https://example/stream")
         self.assertEqual(settings.fallback.max_fragments, 2)
         self.assertEqual(settings.api_page_size, 20)
         self.assertEqual(settings.api_cors_origins, ("http://localhost:5173",))
+        self.assertEqual(settings.api_token, "query-token")
+        self.assertEqual(settings.api_max_trend_days, 30)
+        self.assertEqual(settings.api_max_trend_rows, 1000)
+        self.assertEqual(settings.api_max_source_bytes, 10000)
+        self.assertEqual(settings.api_max_concurrent, 2)
+        self.assertNotIn("query-token", repr(settings))
 
     def test_empty_object_returns_defaults(self) -> None:
         """空配置使用代码内默认值，密码为空。"""
@@ -79,6 +90,8 @@ class SettingsTest(unittest.TestCase):
         self.assertEqual(settings.database.port, 3306)
         self.assertFalse(settings.database.is_password_set)
         self.assertEqual(settings.data_root, Path("data"))
+        self.assertFalse(settings.fallback.enabled)
+        self.assertFalse(settings.api_token)
 
     def test_missing_explicit_file_is_rejected(self) -> None:
         """显式给出的配置路径不存在时应报错，而不是静默用默认值。"""

@@ -7,13 +7,17 @@
 from __future__ import annotations
 
 import datetime
+import hmac
 import logging
+from collections.abc import AsyncIterator, Mapping
+from threading import BoundedSemaphore
 from typing import Annotated, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend import __version__
@@ -32,6 +36,7 @@ from backend.errors import (
     ConfigurationError,
     CursorError,
     DatabaseUnavailableError,
+    QueryLimitError,
 )
 
 LOGGER = logging.getLogger(__name__)
@@ -41,7 +46,9 @@ SourceName = Literal["rule", "llm"]
 ReviewStateName = Literal["recognized", "unresolved", "review"]
 
 
-def _error_response(status_code: int, code: str, detail: str) -> JSONResponse:
+def _error_response(
+    status_code: int, code: str, detail: str, headers: Mapping[str, str] | None = None
+) -> JSONResponse:
     """构造统一错误响应。
 
     :param status_code: HTTP 状态码。
@@ -52,6 +59,7 @@ def _error_response(status_code: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
         content={"error": code, "detail": detail},
+        headers=headers,
     )
 
 
@@ -62,6 +70,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     :return: 已注册路由、跨域与异常处理的应用。
     """
     active_settings = settings or get_settings()
+    token = active_settings.api_token.encode("utf-8")
+    bearer = HTTPBearer(auto_error=False)
+    slots = BoundedSemaphore(active_settings.api_max_concurrent)
+
+    async def require_token(
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    ) -> None:
+        if not token:
+            raise HTTPException(
+                status_code=503,
+                detail={"error": "api_auth_unconfigured", "detail": "查询服务尚未配置访问令牌"},
+            )
+        if credentials is None or not hmac.compare_digest(
+            credentials.credentials.encode("utf-8"), token
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail={"error": "unauthorized", "detail": "需要有效的访问令牌"},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
+    async def limit_queries() -> AsyncIterator[None]:
+        if not slots.acquire(blocking=False):
+            raise HTTPException(
+                status_code=429,
+                detail={"error": "query_busy", "detail": "查询繁忙，请稍后重试"},
+                headers={"Retry-After": "1"},
+            )
+        try:
+            yield
+        finally:
+            slots.release()
+
+    queries = APIRouter(dependencies=[Depends(require_token), Depends(limit_queries)])
     app = FastAPI(
         title="期货研报观点",
         version=__version__,
@@ -79,13 +121,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def handle_backend_error(_request: object, error: BackendError) -> JSONResponse:
         """把后端异常映射为 HTTP 状态码。"""
         if isinstance(error, (DatabaseUnavailableError, ConfigurationError)):
-            return _error_response(503, error.code, error.message)
+            return _error_response(503, error.code, "查询服务暂不可用")
         if isinstance(error, CursorError):
             return _error_response(422, error.code, error.message)
+        if isinstance(error, QueryLimitError):
+            status_code = 413 if error.code == "source_too_large" else 422
+            return _error_response(status_code, error.code, error.message)
         if isinstance(error, ArticleNotFoundError):
             return _error_response(404, error.code, error.message)
         LOGGER.error("接口处理失败：%s", error.message)
-        return _error_response(500, error.code, error.message)
+        return _error_response(500, error.code, "查询失败")
 
     @app.exception_handler(StarletteHTTPException)
     def handle_http_error(
@@ -99,7 +144,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         else:
             code = f"http_{error.status_code}"
             message = str(detail)
-        return _error_response(error.status_code, code, message)
+        return _error_response(error.status_code, code, message, error.headers)
 
     @app.exception_handler(RequestValidationError)
     def handle_validation_error(
@@ -112,7 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             problems.append(f"{location}: {item.get('msg', '参数非法')}")
         return _error_response(422, "validation_error", "；".join(problems))
 
-    @app.get("/health")
+    @queries.get("/health")
     def health() -> dict[str, object]:
         """返回服务与数据库可用状态。"""
         payload: dict[str, object] = {"status": "ok", "version": __version__}
@@ -124,7 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             payload["error"] = error.code
         return payload
 
-    @app.get("/opinions")
+    @queries.get("/opinions")
     def list_opinions_endpoint(
         from_date: Annotated[datetime.date | None, Query()] = None,
         to_date: Annotated[datetime.date | None, Query()] = None,
@@ -172,7 +217,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings=active_settings,
         )
 
-    @app.get("/opinions/{opinion_id}")
+    @queries.get("/opinions/{opinion_id}")
     def get_opinion_endpoint(opinion_id: int) -> dict[str, object]:
         """查一条观点详情及其证据。"""
         detail = get_opinion(opinion_id, settings=active_settings)
@@ -183,7 +228,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return detail
 
-    @app.get("/opinion-trends")
+    @queries.get("/opinion-trends")
     def get_trends_endpoint(
         product_id: Annotated[str, Query(min_length=1, max_length=64)],
         period_key: Annotated[str, Query(min_length=1, max_length=64)],
@@ -210,7 +255,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings=active_settings,
         )
 
-    @app.get("/evidence/{evidence_id}/source")
+    @queries.get("/evidence/{evidence_id}/source")
     def get_evidence_source_endpoint(evidence_id: int) -> Response:
         """按证据返回原文：PDF、PNG 为文件字节，HTML 为文本摘录。"""
         source = get_evidence_source(evidence_id, settings=active_settings)
@@ -234,10 +279,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             headers={
                 "Content-Disposition": f'inline; filename="evidence-{evidence_id}.{suffix}"',
                 "X-Content-Type-Options": "nosniff",
-                "Cache-Control": "private, max-age=60",
+                "Cache-Control": "private, no-store",
             },
         )
 
+    app.include_router(queries)
     return app
 
 

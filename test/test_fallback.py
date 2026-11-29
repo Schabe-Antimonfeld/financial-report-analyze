@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import unittest
+from threading import Event
+from unittest.mock import patch
 
 from backend.config import FallbackSettings, Settings
 from backend.fallback import (
@@ -297,6 +300,70 @@ class InferDirectionTest(unittest.TestCase):
         self.assertEqual(result.status, "error")
         self.assertEqual(result.error_code, "timeout")
         self.assertTrue(result.retryable)
+
+    def model_settings(self, **options):
+        return Settings(fallback=FallbackSettings(
+            endpoint="https://model.example/stream", enabled=True, **options
+        ))
+
+    def test_insecure_model_url_is_rejected_before_connecting(self):
+        settings = Settings(fallback=FallbackSettings(endpoint="http://model.example", enabled=True))
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            result = infer_direction(self.task, settings=settings)
+        self.assertEqual(result.error_code, "configuration_error")
+        connect.assert_not_called()
+
+    def test_https_redirect_is_not_followed(self):
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 307
+            response.headers = {"Location": "https://other.example/stream"}
+            result = infer_direction(self.task, settings=self.model_settings())
+        self.assertEqual(result.error_code, "http_307")
+        self.assertFalse(result.retryable)
+        connect.assert_called_once_with("model.example", None, timeout=10.0)
+        connection.request.assert_called_once()
+
+    def test_response_limit_includes_sse_comments(self):
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read1.side_effect = io.BytesIO(b": " + b"x" * 2000 + b"\n\n").read1
+            result = infer_direction(self.task, settings=self.model_settings(max_response_bytes=1024))
+        self.assertEqual(result.error_code, "response_too_large")
+        self.assertFalse(result.retryable)
+
+    def test_response_deadline_interrupts_wait_for_headers(self):
+        stopped = Event()
+
+        def await_headers():
+            if not stopped.wait(5):
+                raise AssertionError("Response deadline did not close the connection")
+            raise http.client.RemoteDisconnected()
+
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            connection = connect.return_value
+            connection.sock.shutdown.side_effect = lambda _how: stopped.set()
+            connection.getresponse.side_effect = await_headers
+            result = infer_direction(self.task, settings=self.model_settings(read_timeout=0.05))
+            connection.close.assert_called_once()
+        self.assertEqual(result.error_code, "timeout")
+        self.assertTrue(result.retryable)
+
+    def test_https_sse_response_is_parsed(self):
+        content = json.dumps({
+            "scope_id": self.task.scope_id, "direction": None,
+            "evidence": [], "inference_reason": "Insufficient evidence.",
+        })
+        event = {"choices": [{"delta": {"content": content}, "finish_reason": "stop"}]}
+        data = ("data: " + json.dumps(event) + "\r\n\r\n").encode("utf-8")
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read1.side_effect = io.BytesIO(data).read1
+            result = infer_direction(self.task, settings=self.model_settings())
+        self.assertEqual(result.status, "abstained")
 
 
 if __name__ == "__main__":

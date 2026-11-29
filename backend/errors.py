@@ -91,6 +91,10 @@ class CursorError(BackendError):
     code = "cursor_invalid"
 
 
+class QueryLimitError(BackendError):
+    """A query exceeds the configured date, row, or file size limit."""
+
+
 # 流水线状态与原因码，供 CLI、日志和 save_opinions 共用。
 STATUS_INSERTED = "inserted"
 STATUS_UPDATED = "updated"

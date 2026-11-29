@@ -6,13 +6,17 @@
 """
 from __future__ import annotations
 
+import http.client
 import io
 import json
 import logging
-import urllib.error
-import urllib.request
+import socket
 from collections.abc import Iterable, Iterator
+from contextlib import closing, suppress
+from threading import Event, Timer
 from typing import Any
+from urllib.error import HTTPError
+from urllib.parse import urlsplit
 
 from backend.config import FallbackSettings, Settings, get_settings
 from backend.errors import (
@@ -331,7 +335,7 @@ def _http_error_result(scope_id: str, error: BaseException) -> FallbackResult:
     :param error: 异常。
     :return: ``error`` 状态的结果。
     """
-    if isinstance(error, urllib.error.HTTPError):
+    if isinstance(error, HTTPError):
         retryable = error.code == 429 or error.code >= 500
         return FallbackResult(
             scope_id=scope_id,
@@ -346,12 +350,19 @@ def _http_error_result(scope_id: str, error: BaseException) -> FallbackResult:
             error_code="timeout",
             retryable=True,
         )
-    if isinstance(error, urllib.error.URLError):
+    if isinstance(error, (OSError, http.client.HTTPException)):
         return FallbackResult(
             scope_id=scope_id,
             status="error",
             error_code="connection_error",
             retryable=True,
+        )
+    if isinstance(error, (json.JSONDecodeError, UnicodeError)):
+        return FallbackResult(
+            scope_id=scope_id,
+            status="invalid",
+            error_code="invalid_response",
+            retryable=False,
         )
     if isinstance(error, ValueError):
         code = str(error) or "invalid_response"
@@ -378,6 +389,24 @@ def _http_error_result(scope_id: str, error: BaseException) -> FallbackResult:
     )
 
 
+class _LimitedResponse(io.RawIOBase):
+    def __init__(self, response: http.client.HTTPResponse, max_bytes: int) -> None:
+        super().__init__()
+        self.response = response
+        self.remaining = max_bytes
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, buffer: Any) -> int:
+        chunk = self.response.read1(min(len(buffer), self.remaining + 1))
+        self.remaining -= len(chunk)
+        if self.remaining < 0:
+            raise ValueError("response_too_large")
+        buffer[:len(chunk)] = chunk
+        return len(chunk)
+
+
 def _request_completion(
     prompt: str,
     settings: FallbackSettings,
@@ -391,21 +420,63 @@ def _request_completion(
     :param max_bytes: 允许的响应字节上限。
     :return: 拼好的模型文本。
     """
-    if not settings.endpoint:
+    try:
+        target = urlsplit(settings.endpoint)
+        port = target.port
+    except ValueError as error:
+        raise FallbackError("模型地址无效", code="configuration_error") from error
+    if (
+        target.scheme != "https"
+        or not target.hostname
+        or target.username is not None
+        or target.fragment
+        or any(ord(char) <= 32 or ord(char) == 127 for char in settings.endpoint)
+    ):
         raise FallbackError(
-            "未配置 fallback.endpoint（config.local.json）",
+            "模型地址必须是有效的 HTTPS 地址",
             code="configuration_error",
         )
     body = json.dumps({"content": prompt}, ensure_ascii=False).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
     if settings.api_token:
         headers["Authorization"] = f"Bearer {settings.api_token}"
-    request = urllib.request.Request(
-        settings.endpoint, data=body, headers=headers, method="POST"
-    )
-    with urllib.request.urlopen(request, timeout=settings.read_timeout) as response:
-        wrapper = io.TextIOWrapper(response, encoding="utf-8-sig", newline=None)
-        return read_sse(wrapper, max_bytes=max_bytes)
+    path = target.path or "/"
+    if target.query:
+        path += f"?{target.query}"
+    with closing(
+        http.client.HTTPSConnection(target.hostname, port, timeout=settings.connect_timeout)
+    ) as connection:
+        connection.connect()
+        transport = connection.sock
+        transport.settimeout(settings.read_timeout)
+        expired = Event()
+
+        def stop_reading() -> None:
+            expired.set()
+            with suppress(OSError):
+                transport.shutdown(socket.SHUT_RDWR)
+
+        # A socket timeout alone permits a peer to keep the response open by sending bytes.
+        deadline = Timer(settings.read_timeout, stop_reading)
+        deadline.daemon = True
+        deadline.start()
+        try:
+            connection.request("POST", path, body=body, headers=headers)
+            with connection.getresponse() as response:
+                if not 200 <= response.status < 300:
+                    raise HTTPError(None, response.status, "", response.headers, None)
+                reader = io.BufferedReader(_LimitedResponse(response, max_bytes))
+                with io.TextIOWrapper(reader, encoding="utf-8-sig") as lines:
+                    result = read_sse(lines, max_bytes=max_bytes)
+            if expired.is_set():
+                raise TimeoutError("Model request deadline exceeded")
+            return result
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            if expired.is_set() and not isinstance(error, TimeoutError):
+                raise TimeoutError("Model request deadline exceeded") from error
+            raise
+        finally:
+            deadline.cancel()
 
 
 def infer_direction(
@@ -452,8 +523,9 @@ def infer_direction(
             retryable=False,
         )
     except Exception as error:  # noqa: BLE001 - 统一转成失败原因
-        LOGGER.warning("模型兜底失败：scope_id=%s error=%s", task.scope_id, error)
-        return _http_error_result(task.scope_id, error)
+        failure = _http_error_result(task.scope_id, error)
+        LOGGER.warning("模型兜底失败：scope_id=%s error=%s", task.scope_id, failure.error_code)
+        return failure
     return build_fallback_result(task, validated)
 
 

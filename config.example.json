@@ -25,8 +25,13 @@
     "enabled": false
   },
   "api": {
+    "token": "",
     "page_size": 50,
     "max_page_size": 100,
+    "max_trend_days": 366,
+    "max_trend_rows": 20000,
+    "max_source_bytes": 50331648,
+    "max_concurrent": 4,
     "cors_origins": []
   }
 }
