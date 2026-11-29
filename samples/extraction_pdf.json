@@ -1,0 +1,3109 @@
+{
+  "blocks": [
+    {
+      "block_id": "b-0001",
+      "order": 1,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "投资咨询业务资格：证监许可【2011】1778号",
+      "normalized": "投资咨询业务资格:证监许可【2011】1778号",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          189.65,
+          26.652,
+          433.78,
+          38.652
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0002",
+      "order": 2,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "宝城期货有色早报（2024年3月1日）",
+      "normalized": "宝城期货有色早报(2024年3月1日)",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          171.17,
+          74.23964,
+          423.58,
+          88.27964
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0003",
+      "order": 3,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "◼品种策略参考",
+      "normalized": "◼品种策略参考",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          108.575,
+          170.949,
+          125.135
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0004",
+      "order": 4,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "时间周期说明：短期为一周以内、中期为两周至一月",
+      "normalized": "时间周期说明:短期为一周以内、中期为两周至一月",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          57.024,
+          147.512,
+          347.422,
+          159.512
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0005",
+      "order": 5,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "策略参考",
+      "normalized": "策略参考",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          299.59,
+          189.61664,
+          345.55,
+          200.65664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0006",
+      "order": 6,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "核心逻辑概要",
+      "normalized": "核心逻辑概要",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          422.5,
+          189.61664,
+          491.74,
+          200.65664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0007",
+      "order": 7,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "铜2404",
+      "normalized": "铜2404",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          92.184,
+          224.82896,
+          128.18,
+          235.38896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 2,
+        "col": 1,
+        "headers": [
+          "品种"
+        ],
+        "row_label": "铜",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0008",
+      "order": 8,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "上涨",
+      "normalized": "上涨",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          164.45,
+          225.569,
+          183.05,
+          234.569
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 2,
+        "col": 2,
+        "headers": [
+          "短期"
+        ],
+        "row_label": "铜",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0009",
+      "order": 9,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "震荡",
+      "normalized": "震荡",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          199.85,
+          225.569,
+          218.45,
+          234.569
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 2,
+        "col": 3,
+        "headers": [
+          "中期"
+        ],
+        "row_label": "铜",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0010",
+      "order": 10,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "震荡偏强",
+      "normalized": "震荡偏强",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          235.01,
+          219.689,
+          253.85,
+          240.449
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 2,
+        "col": 4,
+        "headers": [
+          "日内"
+        ],
+        "row_label": "铜",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0011",
+      "order": 11,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "逢低做多",
+      "normalized": "逢低做多",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          303.67,
+          225.569,
+          341.47,
+          234.569
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0012",
+      "order": 12,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "伦铜超跌反弹，节后关注国内季",
+      "normalized": "伦铜超跌反弹,节后关注国内季",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          218.129,
+          525.343,
+          227.129
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0013",
+      "order": 13,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "节性累库进度",
+      "normalized": "节性累库进度",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          231.569,
+          445.54,
+          240.569
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0014",
+      "order": 14,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "锌2404",
+      "normalized": "锌2404",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          92.184,
+          252.69896,
+          128.18,
+          263.25896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 3,
+        "col": 1,
+        "headers": [
+          "品种"
+        ],
+        "row_label": "锌",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0015",
+      "order": 15,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "下跌",
+      "normalized": "下跌",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          164.45,
+          253.409,
+          183.05,
+          262.409
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 3,
+        "col": 2,
+        "headers": [
+          "短期"
+        ],
+        "row_label": "锌",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0016",
+      "order": 16,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "下跌",
+      "normalized": "下跌",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          199.85,
+          253.409,
+          218.45,
+          262.409
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 3,
+        "col": 3,
+        "headers": [
+          "中期"
+        ],
+        "row_label": "锌",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0017",
+      "order": 17,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "震荡偏弱",
+      "normalized": "震荡偏弱",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          235.01,
+          247.529,
+          253.85,
+          268.199
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 3,
+        "col": 4,
+        "headers": [
+          "日内"
+        ],
+        "row_label": "锌",
+        "contract_text": "2404"
+      }
+    },
+    {
+      "block_id": "b-0018",
+      "order": 18,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "逢高做空",
+      "normalized": "逢高做空",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          303.67,
+          253.409,
+          341.47,
+          262.409
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0019",
+      "order": 19,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "海外累库打压锌价，关注20000技",
+      "normalized": "海外累库打压锌价,关注20000技",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          245.849,
+          525.24,
+          254.849
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0020",
+      "order": 20,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "术支撑",
+      "normalized": "术支撑",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          259.319,
+          416.74,
+          268.319
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0021",
+      "order": 21,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "镍2405",
+      "normalized": "镍2405",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          92.184,
+          281.13896,
+          128.18,
+          291.69896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 4,
+        "col": 1,
+        "headers": [
+          "品种"
+        ],
+        "row_label": "镍",
+        "contract_text": "2405"
+      }
+    },
+    {
+      "block_id": "b-0022",
+      "order": 22,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "上涨",
+      "normalized": "上涨",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          164.45,
+          281.879,
+          183.05,
+          290.879
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 4,
+        "col": 2,
+        "headers": [
+          "短期"
+        ],
+        "row_label": "镍",
+        "contract_text": "2405"
+      }
+    },
+    {
+      "block_id": "b-0023",
+      "order": 23,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "震荡",
+      "normalized": "震荡",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          199.85,
+          281.879,
+          218.45,
+          290.879
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 4,
+        "col": 3,
+        "headers": [
+          "中期"
+        ],
+        "row_label": "镍",
+        "contract_text": "2405"
+      }
+    },
+    {
+      "block_id": "b-0024",
+      "order": 24,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "上涨",
+      "normalized": "上涨",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          232.37,
+          281.879,
+          250.97,
+          290.879
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 4,
+        "col": 4,
+        "headers": [
+          "日内"
+        ],
+        "row_label": "镍",
+        "contract_text": "2405"
+      }
+    },
+    {
+      "block_id": "b-0025",
+      "order": 25,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "多单持有",
+      "normalized": "多单持有",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          303.67,
+          281.879,
+          341.47,
+          290.879
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0026",
+      "order": 26,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "13万下方产业支撑逐渐增强，空",
+      "normalized": "13万下方产业支撑逐渐增强,空",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          274.439,
+          525.36,
+          283.439
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0027",
+      "order": 27,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "头了结意愿强",
+      "normalized": "头了结意愿强",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          287.879,
+          445.54,
+          296.879
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0028",
+      "order": 28,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "黄金2406",
+      "normalized": "黄金2406",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          86.544,
+          309.69896,
+          133.7,
+          320.25896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 5,
+        "col": 1,
+        "headers": [
+          "品种"
+        ],
+        "row_label": "黄金",
+        "contract_text": "2406"
+      }
+    },
+    {
+      "block_id": "b-0029",
+      "order": 29,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "上涨",
+      "normalized": "上涨",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          164.45,
+          310.439,
+          183.05,
+          319.439
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 5,
+        "col": 2,
+        "headers": [
+          "短期"
+        ],
+        "row_label": "黄金",
+        "contract_text": "2406"
+      }
+    },
+    {
+      "block_id": "b-0030",
+      "order": 30,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "上涨",
+      "normalized": "上涨",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          199.85,
+          310.439,
+          218.45,
+          319.439
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 5,
+        "col": 3,
+        "headers": [
+          "中期"
+        ],
+        "row_label": "黄金",
+        "contract_text": "2406"
+      }
+    },
+    {
+      "block_id": "b-0031",
+      "order": 31,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "table_cell",
+      "heading_path": [],
+      "text": "震荡偏强",
+      "normalized": "震荡偏强",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          235.01,
+          304.559,
+          253.85,
+          325.199
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": {
+        "row": 5,
+        "col": 4,
+        "headers": [
+          "日内"
+        ],
+        "row_label": "黄金",
+        "contract_text": "2406"
+      }
+    },
+    {
+      "block_id": "b-0032",
+      "order": 32,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "逢低做多",
+      "normalized": "逢低做多",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          303.67,
+          310.439,
+          341.47,
+          319.439
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0033",
+      "order": 33,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "通胀利空消化，纽约金在2000美",
+      "normalized": "通胀利空消化,纽约金在2000美",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          302.879,
+          525.36,
+          311.879
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0034",
+      "order": 34,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "元有较强技术支撑",
+      "normalized": "元有较强技术支撑",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          388.54,
+          316.319,
+          464.74,
+          325.319
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0035",
+      "order": 35,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "说明：",
+      "normalized": "说明:",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          350.159,
+          84.984,
+          359.159
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0036",
+      "order": 36,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "1.有夜盘的品种以夜盘收盘价为起始价格，无夜盘的品种以昨日收盘价为起始价格，当日日盘收盘价为终点价格，",
+      "normalized": "1.有夜盘的品种以夜盘收盘价为起始价格,无夜盘的品种以昨日收盘价为起始价格,当日日盘收盘价为终点价格,",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.784,
+          369.599,
+          536.184,
+          378.599
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0037",
+      "order": 37,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "计算涨跌幅度。",
+      "normalized": "计算涨跌幅度。",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.784,
+          381.359,
+          123.384,
+          390.359
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0038",
+      "order": 38,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "2.跌幅大于1%为下跌，跌幅0~1%为震荡偏弱，涨幅0~1%为震荡偏强，涨幅大于1%为上涨。",
+      "normalized": "2.跌幅大于1%为下跌,跌幅0~1%为震荡偏弱,涨幅0~1%为震荡偏强,涨幅大于1%为上涨。",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          400.799,
+          440.14,
+          409.799
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0039",
+      "order": 39,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "3.震荡偏强/偏弱只针对日内观点，短期和中期不做区分。",
+      "normalized": "3.震荡偏强/偏弱只针对日内观点,短期和中期不做区分。",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          420.239,
+          300.86,
+          429.239
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0040",
+      "order": 40,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "主要品种价格行情驱动逻辑—商品期货有色金属板块",
+      "normalized": "主要品种价格行情驱动逻辑—商品期货有色金属板块",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          513.505,
+          415.475,
+          528.505
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0041",
+      "order": 41,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "品种：铜（CU）",
+      "normalized": "品种:铜(CU)",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          549.385,
+          165.74,
+          564.385
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0042",
+      "order": 42,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "日内观点：震荡偏强",
+      "normalized": "日内观点:震荡偏强",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          57.024,
+          587.722,
+          170.264,
+          599.722
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0043",
+      "order": 43,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "中期观点：震荡",
+      "normalized": "中期观点:震荡",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          204.05,
+          587.722,
+          292.01,
+          599.722
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0044",
+      "order": 44,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "参考策略：逢低做多",
+      "normalized": "参考策略:逢低做多",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          57.024,
+          615.26896,
+          156.86,
+          625.82896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0045",
+      "order": 45,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "核心逻辑：节后一周沪铜高开高走，增仓上行趋势明显，一度冲击70000关口。节后铜价走强一方面",
+      "normalized": "核心逻辑:节后一周沪铜高开高走,增仓上行趋势明显,一度冲击70000关口。节后铜价走强一方面",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          642.98896,
+          538.1896,
+          653.54896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0046",
+      "order": 46,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "是由于美元指数高位持续回落推升铜价，另一方面则是国内宏观回暖，LPR5年期超预期下调有利于",
+      "normalized": "是由于美元指数高位持续回落推升铜价,另一方面则是国内宏观回暖,LPR5年期超预期下调有利于",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          660.62896,
+          538.19536,
+          671.18896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0047",
+      "order": 47,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "铜价上涨。周四美强欧弱的制造业PMI初值很大程度上支撑美元在指数反弹，铜价承压下行。根据",
+      "normalized": "铜价上涨。周四美强欧弱的制造业PMI初值很大程度上支撑美元在指数反弹,铜价承压下行。根据",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          678.38896,
+          537.95336,
+          688.94896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0048",
+      "order": 48,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "Mysteel数据，当前国内社库和去年同期水平相近，而保税区库存较去年下降5万吨，持续关注国内",
+      "normalized": "Mysteel数据,当前国内社库和去年同期水平相近,而保税区库存较去年下降5万吨,持续关注国内",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          696.02896,
+          538.09072,
+          706.58896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0049",
+      "order": 49,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "电解铜季节性累库情况。预计期价将在68500-70000区间震荡。",
+      "normalized": "电解铜季节性累库情况。预计期价将在68500-70000区间震荡。",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          56.664,
+          713.78896,
+          366.982,
+          724.34896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0050",
+      "order": 50,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "1/4",
+      "normalized": "1/4",
+      "location": {
+        "format": "pdf",
+        "page": 1,
+        "bbox": [
+          278.23,
+          797.32896,
+          304.51,
+          807.88896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0051",
+      "order": 51,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "品种：锌（ZN）",
+      "normalized": "品种:锌(ZN)",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          73.415,
+          165.74,
+          88.415
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0052",
+      "order": 52,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "日内观点：震荡偏弱",
+      "normalized": "日内观点:震荡偏弱",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          111.752,
+          170.264,
+          123.752
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0053",
+      "order": 53,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "中期观点：下跌",
+      "normalized": "中期观点:下跌",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          204.05,
+          111.752,
+          292.01,
+          123.752
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0054",
+      "order": 54,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "参考策略：逢高做空",
+      "normalized": "参考策略:逢高做空",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          139.26896,
+          156.86,
+          149.82896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0055",
+      "order": 55,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "核心逻辑：产业利空打压锌价而宏观利好给予锌价支撑，近期国内宏观回暖使锌价出现超跌反弹。海",
+      "normalized": "核心逻辑:产业利空打压锌价而宏观利好给予锌价支撑,近期国内宏观回暖使锌价出现超跌反弹。海",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          166.98896,
+          538.32,
+          177.54896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0056",
+      "order": 56,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "外伦锌库存近27万吨，较去年同期上升近25万吨，高库存反映了海外锌产业需求弱。节后国内宏",
+      "normalized": "外伦锌库存近27万吨,较去年同期上升近25万吨,高库存反映了海外锌产业需求弱。节后国内宏",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          184.62896,
+          538.006,
+          195.18896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0057",
+      "order": 57,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "观刺激不断，整体商品市场以及有色板块呈现上行趋势，这一定程度上给予锌价支撑。根据Mysteel",
+      "normalized": "观刺激不断,整体商品市场以及有色板块呈现上行趋势,这一定程度上给予锌价支撑。根据Mysteel",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          202.38896,
+          538.39008,
+          212.94896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0058",
+      "order": 58,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "数据，当前国内锌锭社库与去年相近，处于往年同期低位，持续关注国内锌锭季节性累库情况。而海",
+      "normalized": "数据,当前国内锌锭社库与去年相近,处于往年同期低位,持续关注国内锌锭季节性累库情况。而海",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          220.02896,
+          537.62976,
+          230.58896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0059",
+      "order": 59,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "外锌锭库存高企且不断累库，内外分化明显。沪伦比值上升明显，锌锭进口窗口打开有利于内外库存",
+      "normalized": "外锌锭库存高企且不断累库,内外分化明显。沪伦比值上升明显,锌锭进口窗口打开有利于内外库存",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          237.78896,
+          537.75648,
+          248.34896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0060",
+      "order": 60,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "平衡。关注期价20000关口支撑。双边策略可多铜空锌，降低宏观波动。",
+      "normalized": "平衡。关注期价20000关口支撑。双边策略可多铜空锌,降低宏观波动。",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          255.45896,
+          411.28808,
+          266.01896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0061",
+      "order": 61,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "品种：镍（NI）",
+      "normalized": "品种:镍(NI)",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          360.845,
+          165.74,
+          375.845
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0062",
+      "order": 62,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "日内观点：上涨",
+      "normalized": "日内观点:上涨",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          399.182,
+          144.98,
+          411.182
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0063",
+      "order": 63,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "中期观点：震荡",
+      "normalized": "中期观点:震荡",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          172.13,
+          399.182,
+          260.09,
+          411.182
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0064",
+      "order": 64,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "参考策略：多单持有",
+      "normalized": "参考策略:多单持有",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          426.69896,
+          156.86,
+          437.25896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0065",
+      "order": 65,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "核心逻辑：沪镍主力期价在13.5万一线震荡整理数日后增仓上行，再次突破13.5万关口，一举站",
+      "normalized": "核心逻辑:沪镍主力期价在13.5万一线震荡整理数日后增仓上行,再次突破13.5万关口,一举站",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          454.43896,
+          538.228,
+          464.99896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0066",
+      "order": 66,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "上13.7万关口。我们认为前期沪镍上涨有以下两方面原因：一方面是受到美国与欧盟对俄发起新一",
+      "normalized": "上13.7万关口。我们认为前期沪镍上涨有以下两方面原因:一方面是受到美国与欧盟对俄发起新一",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          472.07896,
+          537.92072,
+          482.63896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0067",
+      "order": 67,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "轮制裁的消息影响，市场猜测或将影响到俄罗斯金属；一方面是本身纯镍在13万下方有较强的成本",
+      "normalized": "轮制裁的消息影响,市场猜测或将影响到俄罗斯金属;一方面是本身纯镍在13万下方有较强的成本",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          489.83896,
+          538.084,
+          500.39896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0068",
+      "order": 68,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "支撑，节前沪镍已处于减仓反弹状态，空头了结意愿较强。此外，受印尼镍矿供应干扰影响，镍矿价",
+      "normalized": "支撑,节前沪镍已处于减仓反弹状态,空头了结意愿较强。此外,受印尼镍矿供应干扰影响,镍矿价",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          507.47896,
+          538.09048,
+          518.03896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0069",
+      "order": 69,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "格上行也带动了镍价上行。就目前而言，市场开始增仓上行，有突破去年12月以来的震荡区间之势，",
+      "normalized": "格上行也带动了镍价上行。就目前而言,市场开始增仓上行,有突破去年12月以来的震荡区间之势,",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          525.23896,
+          538.06,
+          535.79896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0070",
+      "order": 70,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "从技术角度来看，站稳13.5万可短多。从基本面纯镍过剩局面不变，不宜恋战。",
+      "normalized": "从技术角度来看,站稳13.5万可短多。从基本面纯镍过剩局面不变,不宜恋战。",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          542.87896,
+          450.03272,
+          553.43896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0071",
+      "order": 71,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "品种：黄金（AU）",
+      "normalized": "品种:黄金(AU)",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          622.735,
+          181.37,
+          637.735
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0072",
+      "order": 72,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "日内观点：震荡偏强",
+      "normalized": "日内观点:震荡偏强",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          661.192,
+          170.264,
+          673.192
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0073",
+      "order": 73,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "中期观点：上涨",
+      "normalized": "中期观点:上涨",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          204.05,
+          661.192,
+          291.938,
+          673.192
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0074",
+      "order": 74,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "参考策略：逢低做多",
+      "normalized": "参考策略:逢低做多",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          688.58896,
+          156.86,
+          699.14896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0075",
+      "order": 75,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "核心逻辑：美国1月PCE数据公布后美元指数呈现先抑后扬，金价冲高回落。整体PCE数据符合市",
+      "normalized": "核心逻辑:美国1月PCE数据公布后美元指数呈现先抑后扬,金价冲高回落。整体PCE数据符合市",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          57.024,
+          716.30896,
+          538.13584,
+          726.86896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0076",
+      "order": 76,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "场预期，降息预期变化不大。欧美陆续公布的2月PMI初值呈现明显的美强欧弱格局，美元指数探",
+      "normalized": "场预期,降息预期变化不大。欧美陆续公布的2月PMI初值呈现明显的美强欧弱格局,美元指数探",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          734.06496,
+          538.11664,
+          744.62496
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0077",
+      "order": 77,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "底回升，金价承压。2月欧元区制造业PMI超预期下滑而美国制造业PMI超预期回升，我们认为这是",
+      "normalized": "底回升,金价承压。2月欧元区制造业PMI超预期下滑而美国制造业PMI超预期回升,我们认为这是",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          751.70496,
+          538.17808,
+          762.26496
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0078",
+      "order": 78,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "支撑美元指数反弹的主要原因。纽约金在2000美元一线有较强的技术支撑，但上行动能不足，预计",
+      "normalized": "支撑美元指数反弹的主要原因。纽约金在2000美元一线有较强的技术支撑,但上行动能不足,预计",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          56.664,
+          769.46496,
+          538.02136,
+          780.02496
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0079",
+      "order": 79,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "2/4",
+      "normalized": "2/4",
+      "location": {
+        "format": "pdf",
+        "page": 2,
+        "bbox": [
+          278.23,
+          797.32896,
+          304.51,
+          807.88896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0080",
+      "order": 80,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "短期将在2000-2100美元区间震荡。1月以来市场降息预期快速升温，导致目前降息预期持续向下修",
+      "normalized": "短期将在2000-2100美元区间震荡。1月以来市场降息预期快速升温,导致目前降息预期持续向下修",
+      "location": {
+        "format": "pdf",
+        "page": 3,
+        "bbox": [
+          56.664,
+          65.44896,
+          537.9428,
+          76.00896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0081",
+      "order": 81,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "正，美元指数及美债收益率持续反弹，金价承压。但近期美元指数开始高位回落，这一定程度上说明",
+      "normalized": "正,美元指数及美债收益率持续反弹,金价承压。但近期美元指数开始高位回落,这一定程度上说明",
+      "location": {
+        "format": "pdf",
+        "page": 3,
+        "bbox": [
+          56.664,
+          83.10896,
+          537.76704,
+          93.66896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0082",
+      "order": 82,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "了市场降息预期下修到位，关注下一波降息预期交易，或将助推纽约金突破2100美元。",
+      "normalized": "了市场降息预期下修到位,关注下一波降息预期交易,或将助推纽约金突破2100美元。",
+      "location": {
+        "format": "pdf",
+        "page": 3,
+        "bbox": [
+          56.664,
+          100.86896,
+          483.676,
+          111.42896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0083",
+      "order": 83,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "<END>",
+      "normalized": "<END>",
+      "location": {
+        "format": "pdf",
+        "page": 3,
+        "bbox": [
+          278.59,
+          173.13968,
+          327.99976,
+          187.61312
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0084",
+      "order": 84,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "仅供参考，不构成投资建议",
+      "normalized": "仅供参考,不构成投资建议",
+      "location": {
+        "format": "pdf",
+        "page": 3,
+        "bbox": [
+          377.23,
+          214.41968,
+          515.782,
+          228.89312
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0085",
+      "order": 85,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "3/4",
+      "normalized": "3/4",
+      "location": {
+        "format": "pdf",
+        "page": 3,
+        "bbox": [
+          278.23,
+          797.32896,
+          304.51,
+          807.88896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0086",
+      "order": 86,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "获取每日期货策略推送",
+      "normalized": "获取每日期货策略推送",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          223.73,
+          106.232,
+          371.194,
+          118.232
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0087",
+      "order": 87,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "服务国家",
+      "normalized": "服务国家",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          110.06,
+          145.69664,
+          160.34,
+          156.73664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0088",
+      "order": 88,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "知行合一",
+      "normalized": "知行合一",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          110.06,
+          161.29664,
+          160.34,
+          172.33664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0089",
+      "order": 89,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "走向世界",
+      "normalized": "走向世界",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          184.97,
+          145.69664,
+          234.9812,
+          156.73664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0090",
+      "order": 90,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "专业敬业",
+      "normalized": "专业敬业",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          184.97,
+          161.29664,
+          234.9812,
+          172.33664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0091",
+      "order": 91,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "诚信至上",
+      "normalized": "诚信至上",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          358.03,
+          145.69664,
+          408.34,
+          156.73664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0092",
+      "order": 92,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "严谨管理",
+      "normalized": "严谨管理",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          358.03,
+          161.29664,
+          408.31,
+          172.33664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0093",
+      "order": 93,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "合规经营",
+      "normalized": "合规经营",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          432.94,
+          145.69664,
+          482.9512,
+          156.73664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0094",
+      "order": 94,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "开拓进取",
+      "normalized": "开拓进取",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          432.94,
+          161.29664,
+          482.9512,
+          172.33664
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0095",
+      "order": 95,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "扫码关注宝城期货官方微信·期货咨询尽在掌握",
+      "normalized": "扫码关注宝城期货官方微信·期货咨询尽在掌握",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          197.81,
+          202.889,
+          406.222,
+          211.889
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0096",
+      "order": 96,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "姓名：龙奥明",
+      "normalized": "姓名:龙奥明",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          63.144,
+          245.34896,
+          131.304,
+          255.90896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0097",
+      "order": 97,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "宝城期货投资咨询部",
+      "normalized": "宝城期货投资咨询部",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          63.144,
+          273.33896,
+          165.864,
+          283.89896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0098",
+      "order": 98,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "从业资格证号：F3035632",
+      "normalized": "从业资格证号:F3035632",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          63.144,
+          301.29896,
+          189.04016,
+          311.85896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0099",
+      "order": 99,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "投资咨询证号：Z0014648",
+      "normalized": "投资咨询证号:Z0014648",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          63.144,
+          329.13896,
+          189.04016,
+          339.69896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0100",
+      "order": 100,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "作者声明：本人具有中国期货业协会授予的期货从",
+      "normalized": "作者声明:本人具有中国期货业协会授予的期货从",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          256.73,
+          261.81896,
+          508.61176,
+          272.37896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0101",
+      "order": 101,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "业资格证书，期货投资咨询资格证书，本人承诺以",
+      "normalized": "业资格证书,期货投资咨询资格证书,本人承诺以",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          256.73,
+          277.41896,
+          508.74536,
+          287.97896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0102",
+      "order": 102,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "勤勉的职业态度，独立、客观地出具本报告。本报",
+      "normalized": "勤勉的职业态度,独立、客观地出具本报告。本报",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          256.73,
+          293.01896,
+          508.74536,
+          303.57896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0103",
+      "order": 103,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "告清晰准确地反映了本人的研究观点。本人不会因",
+      "normalized": "告清晰准确地反映了本人的研究观点。本人不会因",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          256.73,
+          308.61896,
+          508.74536,
+          319.17896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0104",
+      "order": 104,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "本报告中的具体推荐意见或观点而直接或间接接收",
+      "normalized": "本报告中的具体推荐意见或观点而直接或间接接收",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          256.73,
+          324.21896,
+          508.74536,
+          334.77896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0105",
+      "order": 105,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "到任何形式的报酬。",
+      "normalized": "到任何形式的报酬。",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          256.73,
+          339.69896,
+          359.45,
+          350.25896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0106",
+      "order": 106,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "电话：0571-87006873",
+      "normalized": "电话:0571-87006873",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          63.144,
+          357.09896,
+          171.87632,
+          367.65896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0107",
+      "order": 107,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "邮箱：longaoming@bcqhgs.com",
+      "normalized": "邮箱:longaoming@bcqhgs.com",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          63.144,
+          385.05896,
+          217.95168,
+          395.61896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0108",
+      "order": 108,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "免责条款",
+      "normalized": "免责条款",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          277.75,
+          392.639,
+          316.99,
+          401.639
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0109",
+      "order": 109,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "除非另有说明，宝城期货有限责任公司（以下简称“宝城期货”）拥有本报告的版权。未经宝城期货事先书",
+      "normalized": "除非另有说明,宝城期货有限责任公司(以下简称“宝城期货”)拥有本报告的版权。未经宝城期货事先书",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          76.704,
+          417.959,
+          537.342,
+          426.959
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0110",
+      "order": 110,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "面授权许可，任何机构或个人不得更改或以任何方式发送、传播或复印本报告的全部或部分内容。",
+      "normalized": "面授权许可,任何机构或个人不得更改或以任何方式发送、传播或复印本报告的全部或部分内容。",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          56.664,
+          435.499,
+          485.253,
+          444.499
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0111",
+      "order": 111,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "本报告所载的全部内容只提供给客户做参考之用，并不构成对客户的投资建议。宝城期货认为本报告所载",
+      "normalized": "本报告所载的全部内容只提供给客户做参考之用,并不构成对客户的投资建议。宝城期货认为本报告所载",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          76.704,
+          460.699,
+          537.144,
+          469.699
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0112",
+      "order": 112,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "内容及观点客观公正，但不担保其内容的准确性或完整性。客户不应单纯依靠本报告而取代个人的独立判断。",
+      "normalized": "内容及观点客观公正,但不担保其内容的准确性或完整性。客户不应单纯依靠本报告而取代个人的独立判断。",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          56.664,
+          478.219,
+          537.129,
+          487.219
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0113",
+      "order": 113,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "本报告所载内容反映的是宝城期货在最初发表本报告日期当日的判断，宝城期货可发出其它与本报告所载内容",
+      "normalized": "本报告所载内容反映的是宝城期货在最初发表本报告日期当日的判断,宝城期货可发出其它与本报告所载内容",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          56.664,
+          495.739,
+          537.129,
+          504.739
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0114",
+      "order": 114,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "不一致或有不同结论的报告，但宝城期货没有义务和责任去及时更新本报告涉及的内容并通知客户。宝城期货",
+      "normalized": "不一致或有不同结论的报告,但宝城期货没有义务和责任去及时更新本报告涉及的内容并通知客户。宝城期货",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          56.664,
+          513.259,
+          537.129,
+          522.259
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0115",
+      "order": 115,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "不对因客户使用本报告而导致的损失负任何责任。",
+      "normalized": "不对因客户使用本报告而导致的损失负任何责任。",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          56.664,
+          530.779,
+          275.4,
+          539.779
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0116",
+      "order": 116,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "宝城期货建议客户独自进行投资判断。本报告并不构成投资、法律、会计或税务建议或担保任何内容适合",
+      "normalized": "宝城期货建议客户独自进行投资判断。本报告并不构成投资、法律、会计或税务建议或担保任何内容适合",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          76.704,
+          556.099,
+          537.144,
+          565.099
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0117",
+      "order": 117,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "客户，本报告不构成给予客户个人咨询建议。",
+      "normalized": "客户,本报告不构成给予客户个人咨询建议。",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          56.664,
+          573.619,
+          255.492,
+          582.619
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0118",
+      "order": 118,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "宝城期货版权所有并保留一切权利。",
+      "normalized": "宝城期货版权所有并保留一切权利。",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          76.704,
+          598.939,
+          235.482,
+          607.939
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    },
+    {
+      "block_id": "b-0119",
+      "order": 119,
+      "raw_article_id": 7,
+      "content_hash": "1d0d79619896c3277735beaae462e5a28e07cee82a45f8334f12b50850f50707",
+      "kind": "paragraph",
+      "heading_path": [],
+      "text": "4/4",
+      "normalized": "4/4",
+      "location": {
+        "format": "pdf",
+        "page": 4,
+        "bbox": [
+          278.23,
+          797.32896,
+          304.51,
+          807.88896
+        ],
+        "page_size": [
+          595.32,
+          841.92
+        ]
+      },
+      "table": null
+    }
+  ],
+  "attachment_refs": [],
+  "issues": []
+}
