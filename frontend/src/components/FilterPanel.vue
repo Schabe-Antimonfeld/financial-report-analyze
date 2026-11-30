@@ -4,19 +4,17 @@ import { reactive, computed } from 'vue'
 const props = defineProps({ loading: { type: Boolean, default: false } })
 const emit = defineEmits(['apply'])
 
-const today = new Date()
-const fmt = (d) => d.toISOString().slice(0, 10)
-const daysAgo = (n) => {
-  const d = new Date(today)
-  d.setDate(d.getDate() - n)
-  return fmt(d)
-}
+// 默认值必须是库里真实存在的取值：product_id / period_key 是精确匹配且区分大小写，
+// 后端 product_id 用 ascii_bin 排序规则，'RB' 匹配不到 'rb'。
+// 当前库里只有 2024-03-01 一天的资料，换成自己的数据后改这两个日期即可。
+const DEFAULT_FROM = '2024-03-01'
+const DEFAULT_TO = '2024-03-31'
 
 const form = reactive({
-  product_id: 'RB',      // 默认品种
-  period_key: 'short',   // 默认周期
-  from_date: daysAgo(30),
-  to_date: fmt(today),
+  product_id: 'sc',
+  period_key: 'unspecified',
+  from_date: DEFAULT_FROM,
+  to_date: DEFAULT_TO,
   contract: '',
   source: 'rule',
   period_definition: '',

@@ -1,17 +1,36 @@
 <script setup>
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, computed, onMounted, nextTick } from 'vue'
 import * as echarts from 'echarts' // 引入 echarts
 import FilterPanel from './components/FilterPanel.vue'
 import TrendChart from './components/TrendChart.vue'
-import { fetchTrends, fetchOpinions, fetchHealth } from './api'
+import {
+  fetchTrends,
+  fetchOpinions,
+  fetchOpinionDetail,
+  fetchEvidence,
+  fetchHealth,
+} from './api'
 
-const useMock = true; 
+// 假数据开关由 .env.local 的 VITE_USE_MOCK 控制
+const useMock = import.meta.env.VITE_USE_MOCK === 'true' 
 
 const loading = ref(false)
+const detailLoading = ref(false)
 const errorMsg = ref('')
 const points = ref([])
 const chartType = ref('stack')
-const opinions = ref([])
+
+// 左侧当前生效的筛选条件；弹窗查明细时必须复用同一套，否则圆环和柱子对不上
+const currentParams = ref({})
+// 弹窗里因 review_state === 'review' 被排除的条数（/opinion-trends 本来就不统计这部分）
+const excludedReview = ref(0)
+
+const totalOpinions = computed(() =>
+  points.value.reduce(
+    (sum, p) => sum + (p.bullish || 0) + (p.bearish || 0) + (p.range || 0),
+    0
+  )
+)
 
 // 弹窗相关状态
 const showModal = ref(false)
@@ -20,9 +39,90 @@ const selectedDayOpinions = ref([])
 const pieChartEl = ref(null)
 let pieChart = null
 
+const DIRECTION_LABEL = { bullish: '看涨', bearish: '看空', range: '震荡', none: '未明确' }
+const directionLabel = (d) => DIRECTION_LABEL[d] || '未明确'
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+/** 后端并发信号量打满时返回 429（detail="查询繁忙，请稍后重试"），退避后重试 */
+async function withRetry(fn, times = 2) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await fn()
+    } catch (e) {
+      if (e?.status !== 429 || attempt >= times) throw e
+      await sleep(800 * (attempt + 1))
+    }
+  }
+}
+
+/** 限制并发地跑一批任务；单条失败只记日志，不影响其他条 */
+async function mapLimit(list, limit, worker) {
+  const queue = [...list]
+  const run = async () => {
+    while (queue.length) {
+      const item = queue.shift()
+      try {
+        await worker(item)
+      } catch (e) {
+        console.warn('[明细补全失败]', item?.id, e?.message)
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, queue.length) }, run))
+}
+
+/**
+ * /opinion-trends 是按（日期 × 期限定义）出点的，
+ * 没限定 period_definition 时同一天会有多行，这里合并成一根柱子。
+ */
+function mergeByDate(rows) {
+  const byDate = new Map()
+  for (const row of rows) {
+    const slot = byDate.get(row.date) || { date: row.date, bullish: 0, bearish: 0, range: 0 }
+    slot.bullish += row.bullish_count || 0
+    slot.bearish += row.bearish_count || 0
+    slot.range += row.range_count || 0
+    byDate.set(row.date, slot)
+  }
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : 1))
+}
+
+/**
+ * 复刻 /opinion-trends 的投票口径，否则圆环和柱子数字对不上。
+ * 后端按（日期, 期限定义, 机构）分桶：桶里每个报告组投一票，同一机构当天
+ * 出现多个方向就算"分歧"，只有 conditional/scenario 的算"未明确"。
+ * 报告组信息前端拿不到，这里用「机构 + 期限定义」近似同一个桶。
+ */
+function summarizeVotes(list) {
+  const buckets = new Map()
+  for (const op of list) {
+    const key = `${op.institution}|${op.periodDefinition}`
+    if (!buckets.has(key)) buckets.set(key, [])
+    buckets.get(key).push(op)
+  }
+
+  const summary = { bullish: 0, bearish: 0, range: 0, mixed: 0, unresolved: 0 }
+  for (const rows of buckets.values()) {
+    // 只有 unconditional 参与投票；同一报告里产品级观点优先于合约级
+    const voting = rows.filter((r) => r.statementType === 'unconditional')
+    const productLevel = voting.filter((r) => !r.contract)
+    const pool = productLevel.length ? productLevel : voting
+    const directions = new Set(
+      pool.map((r) => r.direction).filter((d) => d === 'bullish' || d === 'bearish' || d === 'range')
+    )
+
+    if (directions.size === 1) summary[[...directions][0]] += 1
+    else if (directions.size > 1) summary.mixed += 1
+    else summary.unresolved += 1
+  }
+  return summary
+}
+
 async function load(params) {
   loading.value = true
   errorMsg.value = ''
+  currentParams.value = { ...params } // 记住筛选条件，弹窗查明细时复用
 
   if (useMock) {
     setTimeout(() => {
@@ -39,12 +139,31 @@ async function load(params) {
         });
       }
       points.value = tempPoints;
-      opinions.value = Array(50).fill({});
       loading.value = false;
     }, 500);
     return; 
   }
-  // 真实请求...
+  // 真实请求：趋势接口
+  try {
+    // 只挑 /opinion-trends 认识的参数，多传会 422
+    const query = {
+      product_id: params.product_id,
+      period_key: params.period_key,
+      from_date: params.from_date,
+      to_date: params.to_date,
+    }
+    if (params.contract) query.contract = params.contract
+    if (params.source) query.source = params.source
+    if (params.period_definition) query.period_definition = params.period_definition
+
+    const res = await fetchTrends(query)
+    points.value = mergeByDate(res?.points || [])
+  } catch (e) {
+    errorMsg.value = e?.message || '查询失败'
+    points.value = []
+  } finally {
+    loading.value = false
+  }
 }
 
 onMounted(async () => {
@@ -76,6 +195,9 @@ async function handleChartClick(date) {
         id: id++,
         institution: institutions[Math.floor(Math.random() * institutions.length)],
         direction: 'bullish',
+        statementType: 'unconditional',
+        contract: null,
+        periodDefinition: '',
         content: '宏观预期向好，基本面支撑较强，建议逢低做多。',
         url: 'http://example.com/report/' + date
       })
@@ -86,6 +208,9 @@ async function handleChartClick(date) {
         id: id++,
         institution: institutions[Math.floor(Math.random() * institutions.length)],
         direction: 'bearish',
+        statementType: 'unconditional',
+        contract: null,
+        periodDefinition: '',
         content: '库存累积超预期，下游需求疲软，短期存在回调压力。',
         url: 'http://example.com/report/' + date
       })
@@ -96,6 +221,9 @@ async function handleChartClick(date) {
         id: id++,
         institution: institutions[Math.floor(Math.random() * institutions.length)],
         direction: 'range',
+        statementType: 'unconditional',
+        contract: null,
+        periodDefinition: '',
         content: '多空交织，缺乏明显驱动，维持区间震荡格局。',
         url: 'http://example.com/report/' + date
       })
@@ -105,9 +233,21 @@ async function handleChartClick(date) {
     selectedDayOpinions.value = mockList
 
   } else {
-    // TODO: 等真实后端准备好后，在这里请求后端接口
-    // const res = await fetchOpinions({ from_date: date, to_date: date })
-    // selectedDayOpinions.value = res?.items || []
+    // 真实后端：先取"这一天的明细列表"，再补齐详情与证据
+    detailLoading.value = true
+    selectedDayOpinions.value = []
+    excludedReview.value = 0
+    try {
+      const { all, visible } = await fetchDayOpinions(date)
+      selectedDayOpinions.value = visible
+      excludedReview.value = all.length - visible.length
+      await hydrateDetails(visible)
+    } catch (e) {
+      errorMsg.value = e?.message || '明细加载失败'
+      selectedDayOpinions.value = []
+    } finally {
+      detailLoading.value = false
+    }
   }
 
   // 渲染圆环图
@@ -116,18 +256,31 @@ async function handleChartClick(date) {
     pieChart = echarts.init(pieChartEl.value)
   }
   
-  // 统计各个方向的数量
-  const counts = { bullish: 0, bearish: 0, range: 0 }
-  selectedDayOpinions.value.forEach(item => {
-    if (counts[item.direction] !== undefined) counts[item.direction]++
-  })
+  // 与 /opinion-trends 同口径的机构投票统计
+  const votes = summarizeVotes(selectedDayOpinions.value)
+  const slices = [
+    { value: votes.bullish, name: '看涨', itemStyle: { color: '#ef4444' } },
+    { value: votes.bearish, name: '看空', itemStyle: { color: '#22c55e' } },
+    { value: votes.range, name: '震荡', itemStyle: { color: '#f59e0b' } },
+    { value: votes.mixed, name: '方向分歧', itemStyle: { color: '#94a3b8' } },
+    { value: votes.unresolved, name: '未明确', itemStyle: { color: '#cbd5e1' } },
+  ].filter((s) => s.value > 0)
+  const pieTotal = slices.reduce((sum, s) => sum + s.value, 0)
 
   pieChart.setOption({
     tooltip: { trigger: 'item' },
     legend: { bottom: '0%' },
+    title: pieTotal
+      ? undefined
+      : {
+          text: '无明确方向的观点',
+          left: 'center',
+          top: 'middle',
+          textStyle: { color: '#9ca3af', fontSize: 14, fontWeight: 'normal' },
+        },
     series: [
       {
-        name: '观点分布',
+        name: '机构投票',
         type: 'pie',
         radius: ['50%', '70%'], // 圆环
         avoidLabelOverlap: false,
@@ -137,14 +290,92 @@ async function handleChartClick(date) {
           label: { show: true, fontSize: 20, fontWeight: 'bold' }
         },
         labelLine: { show: false },
-        data: [
-          { value: counts.bullish, name: '看涨', itemStyle: { color: '#ef4444' } },
-          { value: counts.bearish, name: '看空', itemStyle: { color: '#22c55e' } },
-          { value: counts.range, name: '震荡', itemStyle: { color: '#f59e0b' } },
-        ]
+        data: slices,
       }
     ]
+  }, { notMerge: true })
+}
+
+/**
+ * 取"某一天 + 左侧筛选条件"下的全部观点明细。
+ * 列表接口一页最多 100 条，用 next_cursor 翻完；并剔除与趋势口径不一致的待复核观点。
+ */
+async function fetchDayOpinions(date) {
+  const p = currentParams.value
+  const base = { from_date: date, to_date: date, limit: 100 }
+  for (const key of ['product_id', 'period_key', 'contract', 'source', 'period_definition']) {
+    if (p[key]) base[key] = p[key]
+  }
+
+  const all = []
+  let cursor = null
+  for (let page = 0; page < 5; page++) {
+    // 最多 5 页，防止游标异常时死循环
+    const res = await withRetry(() => fetchOpinions(cursor ? { ...base, cursor } : base))
+    all.push(...(res?.items || []))
+    cursor = res?.next_cursor
+    if (!cursor) break
+  }
+
+  const visible = all
+    // /opinion-trends 已经过滤掉 review_state='review'，这里保持一致，否则圆环和柱子对不上
+    .filter((row) => row.review_state !== 'review')
+    .map((row) => ({
+      id: row.id,
+      institution: row.institution || '未署名机构',
+      direction: row.direction || 'none',
+      statementType: row.statement_type || 'none',
+      contract: row.contract || null,
+      periodDefinition: row.period_definition || '',
+      title: row.title || '',
+      periodText: row.period_text || '',
+      content: row.title || '', // 详情返回后再用 outlook_text / 证据原文覆盖
+      quote: '',
+      headingPath: [],
+      evidenceId: null,
+      sourceText: '',
+    }))
+  return { all, visible }
+}
+
+/** 逐条查详情，补上正文观点、证据引用与证据 ID（详情接口才有 outlook_text 和 evidence） */
+async function hydrateDetails(list) {
+  // 后端 api_max_concurrent 默认 4，这里只用 2 并发 + 429 退避，避免把服务打满
+  await mapLimit(list, 2, async (op) => {
+    const detail = await withRetry(() => fetchOpinionDetail(op.id))
+    const evidences = detail?.evidence || []
+    const evidence = evidences.find((e) => e.kind === 'outlook') || evidences[0]
+    op.content = detail?.outlook_text || evidence?.quote || op.title || '（该机构未给出明确文字观点）'
+    op.quote = evidence?.quote || ''
+    op.headingPath = evidence?.location?.heading_path || []
+    op.periodText = detail?.period_text || op.periodText
+    if (evidence?.id) op.evidenceId = evidence.id
   })
+}
+
+/**
+ * 打开证据原文。
+ * 注意：不能用 <a href="/api/evidence/1/source"> 直接跳转——那种请求带不上
+ * Authorization 头，后端会回 401。必须先用 axios 取回 Blob 再打开。
+ */
+async function openEvidence(op) {
+  if (!op.evidenceId) return
+  try {
+    const blob = await fetchEvidence(op.evidenceId)
+    if (blob?.type?.includes('json')) {
+      // HTML 原文：后端返回 { format, text, heading_path }，直接内联展示
+      const payload = JSON.parse(await blob.text())
+      op.sourceText = payload.text || op.quote
+      op.headingPath = payload.heading_path || op.headingPath
+      return
+    }
+    // PDF / PNG：用对象 URL 打开，60 秒后回收
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
+  } catch (e) {
+    errorMsg.value = e?.message || '原文加载失败'
+  }
 }
 
 // 弹窗关闭时销毁图表，防止内存泄漏
@@ -167,7 +398,7 @@ function closeModal() {
         <div class="controls">
           <label><input type="radio" value="stack" v-model="chartType" /> 堆叠</label>
           <label><input type="radio" value="group" v-model="chartType" /> 分组</label>
-          <span class="count" v-if="opinions.length">明细 {{ opinions.length }} 条</span>
+          <span class="count" v-if="totalOpinions">样本 {{ totalOpinions }} 条</span>
         </div>
       </header>
       
@@ -186,7 +417,10 @@ function closeModal() {
     <div v-if="showModal" class="modal-overlay" @click.self="closeModal">
       <div class="modal-content">
         <header class="modal-header">
-          <h2>{{ selectedDate }} 观点明细</h2>
+          <h2>
+            {{ selectedDate }} 观点明细
+            <small v-if="excludedReview" class="excluded">已排除 {{ excludedReview }} 条待复核</small>
+          </h2>
           <button class="close-btn" @click="closeModal">×</button>
         </header>
         
@@ -204,15 +438,23 @@ function closeModal() {
               <div v-for="op in selectedDayOpinions" :key="op.id" class="opinion-item">
                 <div class="op-header">
                   <strong>{{ op.institution }}</strong>
-                  <span :class="['tag', op.direction]">
-                    {{ op.direction === 'bullish' ? '看涨' : op.direction === 'bearish' ? '看空' : '震荡' }}
-                  </span>
+                  <span :class="['tag', op.direction]">{{ directionLabel(op.direction) }}</span>
+                  <span v-if="op.periodText" class="meta">{{ op.periodText }}</span>
                 </div>
                 <p class="op-content">{{ op.content }}</p>
-                <a :href="op.url" target="_blank" class="op-link">查看原文 ↗</a>
+                <p v-if="op.quote && op.quote !== op.content" class="op-quote">证据：{{ op.quote }}</p>
+                <div v-if="op.sourceText" class="op-source">
+                  <p class="op-source-text">{{ op.sourceText }}</p>
+                  <p v-if="op.headingPath.length" class="op-path">
+                    出处：{{ op.headingPath.join(' › ') }}
+                  </p>
+                </div>
+                <button v-if="op.evidenceId" class="op-link" @click="openEvidence(op)">
+                  查看原文 ↗
+                </button>
               </div>
             </div>
-            <p v-else class="empty-text">当天暂无明细</p>
+            <p v-else class="empty-text">{{ detailLoading ? '加载中…' : '当天暂无明细' }}</p>
           </div>
         </div>
       </div>
@@ -332,6 +574,30 @@ h1 { font-size: 20px; margin: 0; }
 .tag.bullish { background: #ef4444; }
 .tag.bearish { background: #22c55e; }
 .tag.range { background: #f59e0b; }
+.tag.none { background: #9ca3af; }
+
+.meta { font-size: 12px; color: #9ca3af; }
+.excluded { font-size: 12px; font-weight: normal; color: #9ca3af; margin-left: 8px; }
+
+.op-quote {
+  font-size: 13px;
+  color: #6b7280;
+  background: #fff;
+  border-left: 3px solid #d1d5db;
+  padding: 6px 10px;
+  margin: 0 0 12px;
+  border-radius: 0 4px 4px 0;
+}
+
+.op-source {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  border-radius: 6px;
+  padding: 10px;
+  margin-bottom: 12px;
+}
+.op-source-text { font-size: 13px; color: #78350f; line-height: 1.6; margin: 0 0 6px; }
+.op-path { font-size: 12px; color: #a16207; margin: 0; }
 
 .op-content {
   font-size: 14px;
@@ -344,6 +610,12 @@ h1 { font-size: 20px; margin: 0; }
   font-size: 13px;
   color: #2563eb;
   text-decoration: none;
+  /* 现在是个按钮：用 blob 取原文，不能直接用 a[href] 跳转（会丢 Authorization 头） */
+  background: none;
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
 }
 .op-link:hover { text-decoration: underline; }
 
