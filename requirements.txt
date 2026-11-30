@@ -1,5 +1,6 @@
-# 依赖清单（Python 3.12）
-# 安装：python -m pip install -r requirements.txt
+# Python 3.12 dependencies
 fastapi>=0.110,<1.0
 uvicorn>=0.27,<1.0
 mysql-connector-python>=8.3,<9.0
+# multipart/form-data for the admin upload endpoint
+python-multipart>=0.0.9

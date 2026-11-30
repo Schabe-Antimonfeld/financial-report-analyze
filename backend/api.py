@@ -1,6 +1,9 @@
 """FastAPI 查询服务。
 
-四个接口对应实施手册第 5 步：观点列表、观点详情、日度趋势、证据原文。
+四个只读接口对应实施手册第 5 步：观点列表、观点详情、日度趋势、证据原文。
+管理端路由（``/admin``）单独装配，见 :mod:`backend.admin_api`：它用独立的
+``admin.token`` 做登录鉴权，负责数据录入、清洗与完整源文件下载。
+
 错误统一返回 ``{"error": 错误码, "detail": 说明}``，其中数据库不可用时为 503，
 游标或日期区间非法为 422，资源不存在为 404。
 """
@@ -16,11 +19,12 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend import __version__
+from backend.admin_api import create_admin_router
 from backend.api_queries import (
     OpinionFilters,
     count_reports,
@@ -31,6 +35,8 @@ from backend.api_queries import (
 )
 from backend.config import Settings, get_settings
 from backend.errors import (
+    AdminConflictError,
+    AdminValidationError,
     ArticleNotFoundError,
     BackendError,
     ConfigurationError,
@@ -107,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="期货研报观点",
         version=__version__,
-        description="按日期、机构、品种、周期查询研报观点、证据与日度趋势。",
+        description="按日期、机构、品种、周期查询研报观点、证据与日度趋势。管理页面位于 /admin。",
     )
     if active_settings.api_cors_origins:
         app.add_middleware(
@@ -127,6 +133,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if isinstance(error, QueryLimitError):
             status_code = 413 if error.code == "source_too_large" else 422
             return _error_response(status_code, error.code, error.message)
+        if isinstance(error, AdminValidationError):
+            return _error_response(422, error.code, error.message)
+        if isinstance(error, AdminConflictError):
+            return _error_response(409, error.code, error.message)
         if isinstance(error, ArticleNotFoundError):
             return _error_response(404, error.code, error.message)
         LOGGER.error("接口处理失败：%s", error.message)
@@ -283,7 +293,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        """根路径跳到管理台，避免直接访问域名时看到 404。"""
+        return RedirectResponse("/admin", status_code=307)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> RedirectResponse:
+        """浏览器默认请求的站点图标，转到管理台自带图标。"""
+        return RedirectResponse("/admin/static/favicon.svg", status_code=307)
+
     app.include_router(queries)
+    app.include_router(create_admin_router(active_settings))
     return app
 
 

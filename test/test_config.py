@@ -93,6 +93,59 @@ class SettingsTest(unittest.TestCase):
         self.assertFalse(settings.fallback.enabled)
         self.assertFalse(settings.api_token)
 
+    def test_admin_section_is_parsed(self) -> None:
+        """管理端配置读到 Settings.admin，令牌不参与 repr。"""
+        path = self.write_config(
+            {
+                "admin": {
+                    "token": "admin-secret",
+                    "session_hours": 4,
+                    "max_upload_bytes": 1024,
+                    "max_files_per_request": 3,
+                    "page_size": 10,
+                    "max_page_size": 20,
+                    "audit_limit": 50,
+                }
+            }
+        )
+        settings = load_settings(path)
+        self.assertEqual(settings.admin.token, "admin-secret")
+        self.assertTrue(settings.admin.is_token_set)
+        self.assertEqual(settings.admin.session_hours, 4)
+        self.assertEqual(settings.admin.max_upload_bytes, 1024)
+        self.assertEqual(settings.admin.max_files_per_request, 3)
+        self.assertEqual(settings.admin.page_size, 10)
+        self.assertEqual(settings.admin.max_page_size, 20)
+        self.assertEqual(settings.admin.audit_limit, 50)
+        self.assertNotIn("admin-secret", repr(settings))
+
+    def test_admin_defaults_when_missing(self) -> None:
+        """省略 admin 段时管理端未配置令牌，接口会返回 503。"""
+        admin = settings_from_dict({}).admin
+        self.assertFalse(admin.is_token_set)
+        self.assertEqual(admin.max_upload_bytes, 64 * 1024 * 1024)
+        self.assertEqual(admin.session_hours, 8)
+
+    def test_invalid_admin_values_are_rejected(self) -> None:
+        """管理端配置为负值或错类型时报配置错误。"""
+        for payload in (
+            {"admin": {"session_hours": 0}},
+            {"admin": {"max_files_per_request": "many"}},
+            {"admin": []},
+        ):
+            with self.subTest(payload=payload):
+                path = self.write_config(payload, name="bad-admin.json")
+                with self.assertRaises(ConfigurationError):
+                    load_settings(path)
+
+    def test_example_config_matches_current_fields(self) -> None:
+        """仓库里的 config.example.json 能直接解析，避免模板与代码脱节。"""
+        example = Path(__file__).resolve().parents[1] / "config.example.json"
+        settings = load_settings(example)
+        self.assertEqual(settings.database.name, "futures_reports")
+        self.assertFalse(settings.admin.is_token_set)
+        self.assertFalse(settings.api_token)
+
     def test_missing_explicit_file_is_rejected(self) -> None:
         """显式给出的配置路径不存在时应报错，而不是静默用默认值。"""
         with self.assertRaises(ConfigurationError):

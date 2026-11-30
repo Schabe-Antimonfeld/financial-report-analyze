@@ -133,6 +133,21 @@ def _configure_logging(verbose: bool) -> None:
     )
 
 
+def _configure_stdout() -> None:
+    """把标准输出切到 UTF-8。
+
+    文档承诺「输出为 UTF-8 JSON 行」，但 Windows 控制台默认是 GBK，研报正文里的
+    全角空格等字符会让 ``print`` 抛 ``UnicodeEncodeError``，整批结果还没打印就中断。
+    """
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if reconfigure is None:  # pragma: no cover - 被重定向到非常规流时
+        return
+    try:
+        reconfigure(encoding="utf-8", errors="replace")
+    except (ValueError, OSError):  # pragma: no cover - 流已关闭或不支持
+        pass
+
+
 def run_ingest(args: argparse.Namespace, settings: Settings) -> int:
     """执行导入子命令。
 
@@ -386,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
     """
     parser = build_parser()
     args = parser.parse_args(argv)
+    _configure_stdout()
     _configure_logging(args.verbose)
     try:
         settings = load_settings(args.config)

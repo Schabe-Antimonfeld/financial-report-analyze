@@ -117,6 +117,10 @@ python -m backend.cli api --port 8000
 | `GET /opinion-trends` | 必填 `product_id`、`period_key`、`from_date`、`to_date`；可选 `contract`、`source`、`period_definition` |
 | `GET /evidence/{id}/source` | PDF／PNG 返回文件字节，HTML 返回文本摘录与小节 |
 
+数据录入与清洗走独立的管理端，页面在 `/admin`，接口在 `/admin/*`，使用单独的
+`admin.token`；需要证据对应的**完整源文件**时用 `GET /admin/evidence/{id}/file`。
+详见 [07-admin-console.md](07-admin-console.md)。
+
 在客户端终端中设置 `REPORTS_API_TOKEN` 后，可以执行以下请求。
 
 ```powershell
