@@ -6,7 +6,9 @@ import unittest
 from dataclasses import replace
 from typing import Any
 
+from backend.fallback import plan_fallback
 from backend.models import Block, RawArticle, ReportMetadata
+from backend.parsers.pdf import _join_lines
 from backend.rules import direction_matches, extract_metadata, extract_opinions
 
 
@@ -76,6 +78,7 @@ def _fallback_eligible(scope: Any) -> bool:
         and scope.target_reliable
         and scope.statement_type == "none"
         and scope.review_state == "unresolved"
+        and bool(scope.fallback_blocks)
     )
 
 
@@ -382,8 +385,7 @@ class TestExtractOpinions(unittest.TestCase):
             any(issue.code == "direction_conflict" for issue in result.issues)
         )
 
-    def test_no_explicit_view_fallback(self) -> None:
-        """只有背景描述时留下带原文的兜底候选。"""
+    def test_fundamental_background_keeps_evidence_without_a_model_task(self) -> None:
         text = "铜现货库存持续下降，现货成交改善。"
         blocks = [_block("b-0001", 1, "paragraph", text, heading_path=["铜"])]
         result = extract_opinions(blocks, ReportMetadata())
@@ -395,10 +397,133 @@ class TestExtractOpinions(unittest.TestCase):
         self.assertEqual(scope.review_state, "unresolved")
         self.assertEqual(scope.reason_code, "no_explicit_view")
         self.assertTrue(scope.target_reliable)
-        self.assertGreaterEqual(len(scope.fallback_blocks), 1)
-        self.assertLessEqual(len(scope.fallback_blocks), 3)
-        self.assertEqual(scope.fallback_blocks[0].text, text)
-        self.assertTrue(_fallback_eligible(scope))
+        self.assertEqual(scope.fallback_blocks, [])
+        self.assertEqual(scope.evidence[0].quote, "铜现货库存持续下降")
+        self.assertEqual(plan_fallback(result), [])
+
+    def test_fallback_keeps_late_price_context_in_the_correct_scope(self):
+        snippets = [
+            "铜库存持续下降。",
+            "铜库存持续下降。",
+            "铜供应正在恢复。",
+            "铜消费增长但需求仍不足。",
+            "CU2405短期价格预计重心上移。",
+            "短期铜价预计在两条均线间反复。",
+        ]
+        blocks = [_block(str(index), index, "paragraph", quote)
+                  for index, quote in enumerate(snippets)]
+        tasks = {task.scope_id: task for task in plan_fallback(
+            extract_opinions(blocks, ReportMetadata())
+        )}
+        self.assertEqual(set(tasks), {"cu|CU2405|short_term", "cu||short_term"})
+        self.assertEqual(tasks["cu|CU2405|short_term"].fragments[0].text, snippets[-2])
+        self.assertEqual(tasks["cu||short_term"].fragments[0].text, snippets[-1])
+
+    def test_fallback_does_not_send_labels_or_risk_and_prefers_later_outlook(self):
+        snippets = [
+            "图 1：铝库存情况",
+            "铝产量增加。",
+            "铝库存扩大。",
+            "铝需求不足。",
+            "铝供应恢复。",
+            "铝产量增加。",
+            "巴西食糖供应改善。",
+            "预计铝价重心上移。",
+            "风险提示：铝期货价格可能大幅下跌。",
+            "昨日铝价回落。",
+        ]
+        blocks = [_block(str(index), index, "paragraph", quote, heading_path=["铝"])
+                  for index, quote in enumerate(snippets)]
+        [task] = plan_fallback(extract_opinions(blocks, ReportMetadata()))
+        fragments = [fragment.text for fragment in task.fragments]
+        self.assertIn("预计铝价重心上移。", fragments)
+        self.assertEqual(len(fragments), 3)
+        self.assertTrue(set(fragments) <= set(snippets[1:5]) | {"预计铝价重心上移。"})
+
+    def test_fallback_accepts_an_implicit_price_subject_in_a_named_section(self):
+        blocks = [
+            _block("title", 1, "paragraph", "【棉花】"),
+            _block("foreign", 2, "paragraph", "美国大豆产量预计继续增长。"),
+            _block("market", 3, "paragraph", "预计价格中枢继续抬升。"),
+        ]
+        [task] = plan_fallback(extract_opinions(blocks, ReportMetadata()))
+        self.assertEqual(task.scope_id, "cf||unspecified")
+        self.assertEqual([fragment.text for fragment in task.fragments], [blocks[2].text])
+
+    def test_support_does_not_include_the_other_clause_of_a_mixed_sentence(self):
+        blocks = [
+            _block("mixed", 1, "paragraph", "铝库存扩大，巴西食糖供应改善。"),
+            _block("market", 2, "paragraph", "预计铝价重心上移。"),
+        ]
+        [task] = plan_fallback(extract_opinions(blocks, ReportMetadata()))
+        self.assertEqual([fragment.text for fragment in task.fragments],
+                         ["铝库存扩大", "预计铝价重心上移。"])
+
+    def test_fallback_keeps_a_price_continuation_with_its_subject(self):
+        quote = "原油：供应限制存续，价格保持高位震荡"
+        result = extract_opinions([_block("view", 1, "paragraph", quote)], ReportMetadata())
+        [task] = plan_fallback(result)
+        self.assertEqual(task.scope_id, "sc||unspecified")
+        self.assertEqual([fragment.text for fragment in task.fragments], [quote])
+
+    def test_explicit_outlook_keeps_a_named_market_stance_after_background(self):
+        cases = [
+            ("【品种观点】海外政策或将调整棕榈油强势不改", "p"),
+            ("【核心观点】需求变化仍需观察工业硅仍在筑底", "si"),
+        ]
+        for quote, product in cases:
+            with self.subTest(quote=quote):
+                result = extract_opinions([_block("view", 1, "paragraph", quote)], ReportMetadata())
+                [task] = plan_fallback(result)
+                self.assertEqual(task.product_id, product)
+                self.assertEqual([fragment.text for fragment in task.fragments], [quote])
+
+    def test_wrapped_view_uses_the_whole_sentence_and_original_coordinates(self):
+        def line(index, left, top, right, quote):
+            return replace(
+                _block(str(index), index, "paragraph", quote),
+                location={"format": "pdf", "page": 1, "bbox": [left, top, right, top + 12]},
+            )
+
+        lines = [
+            line(1, 40, 100, 430, "预期：近期原料供应收紧、下游订单略有改善，预计本周纸浆价格维持震"),
+            line(2, 40, 114, 155, "荡运行。"),
+            line(3, 470, 113, 590, "原油走势偏空。"),
+        ]
+        blocks = _join_lines(lines)
+        self.assertEqual(len(blocks), 2)
+        scopes = {scope.scope_id: scope for scope in extract_opinions(blocks, ReportMetadata()).scopes}
+        outlook = scopes["sp||week:this"]
+        self.assertEqual(outlook.direction, "range")
+        self.assertEqual(outlook.evidence[0].quote, "预计本周纸浆价格维持震荡运行")
+        self.assertEqual(outlook.evidence[0].location["bbox"], [40, 100, 430, 126])
+
+    def test_explicit_view_continuation_requires_an_unambiguous_subject(self):
+        cases = [
+            ("玻璃由于部分产线检修，区间震荡格局预计将持续。", "fg"),
+            ("生猪本周出栏增加，价格中枢预计回落。", "lh"),
+            ("玻璃与纯碱供应变化，价格中枢预计回落。", None),
+            ("近期油脂涨势有所放缓，棕榈油相对抗跌，短期可能转为区间震荡。", None),
+        ]
+        for quote, product in cases:
+            with self.subTest(quote=quote):
+                result = extract_opinions([_block("view", 1, "paragraph", quote)], ReportMetadata())
+                directions = {scope.product_id for scope in result.scopes if scope.direction}
+                self.assertEqual(directions, {product} if product else set())
+
+    def test_inline_product_heading_scopes_only_its_own_sections(self):
+        blocks = [
+            _block("metal", 1, "paragraph", "工业硅：下游采购仍以刚需为主。"),
+            _block("metal-view", 2, "paragraph", "国内库存累积，预计短期偏弱。"),
+            _block("industry", 3, "paragraph", "【能源】"),
+            _block("oil-view", 4, "paragraph", "预计本周原油价格偏强。"),
+            _block("unassigned", 5, "paragraph", "预计中期维持震荡。"),
+        ]
+        result = extract_opinions(blocks, ReportMetadata())
+        self.assertEqual(
+            {scope.scope_id: scope.direction for scope in result.scopes if scope.direction},
+            {"si||short_term": "bearish", "sc||week:this": "bullish"},
+        )
 
     def test_scope_order_is_deterministic(self) -> None:
         """打乱输入块顺序后结果顺序与证据顺序不变。"""
@@ -440,6 +565,142 @@ class TestExtractOpinions(unittest.TestCase):
             [[item.quote for item in scope.evidence] for scope in second.scopes],
         )
         self.assertEqual(first.scopes[-1].reason_code, "no_explicit_view")
+
+    def test_explicit_directions_and_compound_phrases(self):
+        cases = [
+            ("白银：谨慎偏多", "ag||unspecified", "bullish"),
+            ("玻璃短期维持震荡偏弱", "fg||short_term", "bearish"),
+            ("纸浆区间偏强震荡", "sp||unspecified", "bullish"),
+            ("豆油重点观点：震荡走弱", "y||unspecified", "bearish"),
+            ("日内观点：白糖偏空", "sr||intraday", "bearish"),
+            ("玉米价格预计窄幅波动", "c||unspecified", "range"),
+            ("焦煤价格预计维持强势震荡", "jm||unspecified", "bullish"),
+        ]
+        for quote, scope_id, direction in cases:
+            with self.subTest(quote=quote):
+                [scope] = extract_opinions(
+                    [_block("view", 1, "paragraph", quote)], ReportMetadata()
+                ).scopes
+                self.assertEqual((scope.scope_id, scope.direction), (scope_id, direction))
+                self.assertEqual(scope.evidence[0].quote, quote)
+
+    def test_condition_belongs_to_outlook_subject(self):
+        cases = [
+            ("工业硅日报（2024年3月21日）", "si"),
+            ("某某期货棉花早报20240321", "cf"),
+        ]
+        for title, product_id in cases:
+            with self.subTest(title=title):
+                quote = "昨日主力报收5000元。若原油下跌，短期或震荡，谨防盘面反弹风险。"
+                blocks = [
+                    _block("title", 1, "paragraph", title),
+                    _block("view", 2, "paragraph", quote),
+                ]
+                [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+                self.assertEqual(
+                    (scope.scope_id, scope.direction, scope.statement_type),
+                    (f"{product_id}||short_term", "range", "conditional"),
+                )
+                self.assertEqual(scope.conditions[0]["condition"], "原油下跌")
+                self.assertEqual(scope.evidence[0].block_id, "view")
+                self.assertIn(scope.evidence[0].quote, quote)
+
+    def test_multi_product_title_leaves_missing_subject_for_review(self):
+        blocks = [
+            _block("title", 1, "paragraph", "铜铝日报（2024年3月21日）"),
+            _block("view", 2, "paragraph", "若原油上涨，本周或震荡。"),
+        ]
+        result = extract_opinions(blocks, ReportMetadata())
+        self.assertFalse(any(scope.direction for scope in result.scopes))
+        self.assertTrue(any(issue.code == "target_review" for issue in result.issues))
+
+    def test_risks_and_closed_session_are_excluded_but_forecast_survives(self):
+        blocks = [
+            _block("risk", 1, "paragraph", "■ 风险提示"),
+            _block("risk-item", 2, "paragraph", "原油价格大幅下跌，焦煤价格上涨。"),
+            _block("view", 3, "paragraph", "后市展望："),
+            _block("market", 4, "paragraph", "白糖盘中震荡上行，收报6200元，预计本周白糖偏弱。"),
+        ]
+        [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+        self.assertEqual((scope.scope_id, scope.direction), ("sr||week:this", "bearish"))
+        self.assertEqual(scope.evidence[0].quote, "预计本周白糖偏弱")
+
+    def test_product_level_strategy_is_preserved_without_creating_direction(self):
+        blocks = [
+            _block("title", 1, "paragraph", "焦炭日报"),
+            _block("period", 2, "paragraph", "日内观点"),
+            _block("label", 3, "paragraph", "【操作建议】"),
+            _block("strategy", 4, "paragraph", "逢高做空，参考区间2200-2300。"),
+        ]
+        [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+        self.assertEqual(scope.scope_id, "j||unspecified")
+        self.assertIsNone(scope.direction)
+        self.assertEqual([(item.kind, item.quote) for item in scope.evidence],
+                         [("strategy", "逢高做空，参考区间2200-2300")])
+
+    def test_explicit_sections_keep_product_and_period_within_their_boundary(self):
+        blocks = [
+            _block("copper", 1, "paragraph", "【铜】"),
+            _block("period", 2, "paragraph", "本周交易逻辑："),
+            _block("copper-view", 3, "paragraph", "预计维持区间震荡。"),
+            _block("risk", 4, "paragraph", "风险提示"),
+            _block("risk-item", 5, "paragraph", "锌价可能回落。"),
+            _block("aluminum", 6, "paragraph", "铝方面："),
+            _block("aluminum-view", 7, "paragraph", "预计短期偏强。"),
+            replace(_block("unassigned", 8, "paragraph", "预计短期走弱。"),
+                    location={"page": 2}),
+        ]
+        result = extract_opinions(blocks, ReportMetadata())
+        self.assertEqual(
+            {scope.scope_id: scope.direction for scope in result.scopes},
+            {"cu||week:this": "range", "al||short_term": "bullish"},
+        )
+        self.assertTrue(any(issue.code == "target_review" for issue in result.issues))
+
+    def test_relative_view_keeps_the_subject_and_no_absolute_direction(self):
+        blocks = [
+            _block("title", 1, "paragraph", "燃料油数据日报"),
+            _block("period", 2, "paragraph", "日内观点"),
+            _block("relative", 3, "paragraph", "总体跟随原油走势。"),
+        ]
+        [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+        self.assertEqual((scope.scope_id, scope.direction, scope.reason_code),
+                         ("fu||intraday", None, "relative_view"))
+        self.assertEqual(scope.evidence[0].quote, "总体跟随原油走势")
+
+    def test_section_does_not_promote_observations_or_explicit_trade_advice(self):
+        blocks = [
+            _block("section", 1, "paragraph", "【生猪】"),
+            _block("recap", 2, "paragraph", "3月20日生猪价格整体下跌，随后小幅回落。"),
+            _block("spot", 3, "paragraph", "本周产地现货价格继续小幅上涨。"),
+            _block("view", 4, "paragraph", "预期：预计本周猪价震荡。"),
+            _block("advice", 5, "paragraph", "LH2405合约建议日内偏空操作。"),
+        ]
+        scopes = {
+            scope.scope_id: scope for scope in extract_opinions(blocks, ReportMetadata()).scopes
+        }
+        self.assertEqual(set(scopes), {"lh||week:this", "lh|LH2405|intraday"})
+        self.assertEqual(scopes["lh||week:this"].direction, "range")
+        advice = scopes["lh|LH2405|intraday"]
+        self.assertIsNone(advice.direction)
+        self.assertEqual(advice.evidence[0].kind, "strategy")
+
+    def test_subject_context_does_not_leak_between_sources(self):
+        blocks = [
+            _block("main-title", 1, "paragraph", "铝日报"),
+            replace(_block("attachment-view", 2, "paragraph", "预计价格下跌。"),
+                    raw_article_id=2),
+            replace(_block("attachment-title", 3, "paragraph", "锌日报"),
+                    raw_article_id=3),
+            replace(_block("zinc-view", 4, "paragraph", "预计价格上涨。"),
+                    raw_article_id=3),
+        ]
+        result = extract_opinions(blocks, ReportMetadata(title="铝日报"))
+        self.assertEqual(
+            {scope.scope_id: scope.direction for scope in result.scopes},
+            {"zn||unspecified": "bullish"},
+        )
+        self.assertTrue(any(issue.code == "target_review" for issue in result.issues))
 
 
 class TestTableContractNormalization(unittest.TestCase):
