@@ -247,3 +247,24 @@ python -m unittest discover -s test -t . -v
   管理令牌不能访问只读接口。
 
 测试全部使用假连接与假 `backend.store`，不连数据库、不调用外部命令。
+
+## 十、Windows 上补 Poppler（PDF 解析）
+
+`backend/parsers/pdf.py` 调用 Poppler 的 `pdftotext`。缺少它时分析不会崩，但每篇 PDF
+都会以 `pdf_tool_missing` 进入「解析失败」队列。Windows 没有包管理器时：
+
+1. 从 <https://github.com/oschwartz10612/poppler-windows/releases> 下载 Release zip；
+2. 解压到固定目录，例如 `D:\tools\poppler`；
+3. 把 `D:\tools\poppler\Library\bin` 加进用户 PATH（新开终端生效）：
+
+   ```powershell
+   $bin = 'D:\tools\poppler\Library\bin'
+   [Environment]::SetEnvironmentVariable(
+       'Path',
+       [Environment]::GetEnvironmentVariable('Path', 'User') + ';' + $bin,
+       'User')
+   ```
+
+4. 验证：`pdftotext -v` 输出版本号后，重新解析该文章即可把记录从「解析失败」队列移除。
+
+同理，PNG 走 OCR 时需要 Tesseract 与 `chi_sim`／`eng` 语言包。
