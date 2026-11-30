@@ -6,9 +6,10 @@ import contextlib
 import io
 import json
 import unittest
+from argparse import Namespace
 from unittest import mock
 
-from backend import pipeline
+from backend import cli, pipeline
 from backend.config import Settings
 from backend.errors import AttachmentPathError
 from backend.models import (
@@ -322,6 +323,63 @@ class MergeFallbackTest(unittest.TestCase):
         )
         self.assertEqual(scope.reason_code, "model_error:timeout")
         self.assertIsNone(scope.direction)
+
+
+class HtmlBatchFilterTest(unittest.TestCase):
+    def test_batch_skips_known_shells_and_continues_to_readable_reports(self):
+        login = "".join(f"<p>{label}</p>" for label in pipeline.HTML_LOGIN_SHELL)
+        bodies = {
+            1: "<nav>导航</nav>",
+            2: "<p>web</p>",
+            3: "<p>Uh oh! 您访问的页面不存在！。<br>请点击按钮返回首页！</p>",
+            4: login,
+            5: login + '<h1>铜日报</h1><p>预计铜价上涨。</p><a href="https://example.com/a.pdf">附件</a>',
+        }
+        articles = {
+            index: RawArticle(index, f"data/{index}.html", "a" * 64, "html",
+                              f"<html><body><article>{body}</article></body></html>".encode())
+            for index, body in bodies.items()
+        }
+        with (
+            mock.patch.object(pipeline, "load_article", side_effect=lambda article_id, **_: articles[article_id]),
+            mock.patch.object(pipeline, "begin_attempt", return_value=1) as begin,
+            mock.patch.object(pipeline, "save_opinions", return_value=SaveResult(status="saved")) as save,
+            mock.patch.object(pipeline, "_run_fallback") as fallback,
+        ):
+            reports = pipeline.analyze_articles(articles, settings=Settings(), workers=2, progress=False)
+        self.assertEqual([(item["status"], item["error_code"]) for item in reports], [
+            ("skipped", "body_missing"), ("skipped", "html_error_page"),
+            ("skipped", "html_error_page"), ("skipped", "html_login_page"), ("saved", None),
+        ])
+        self.assertTrue(all(item["attempt_id"] is None and item["model_calls"] == 0 for item in reports[:4]))
+        begin.assert_called_once()
+        fallback.assert_not_called()
+        self.assertEqual(save.call_args.args[0].article_id, 5)
+
+    def test_empty_html_with_readable_local_attachment_is_analyzed(self):
+        main = RawArticle(1, "data/report.html", "a" * 64, "html", b"<html></html>")
+        attachment = RawArticle(2, "data/attachment.pdf", "b" * 64, "pdf", b"%PDF-1.7")
+        results = [
+            ExtractionResult(
+                issues=[pipeline.Issue("body_missing", None, "No readable report body")],
+                attachment_refs=[AttachmentRef("attachment.pdf", {})],
+            ),
+            ExtractionResult(blocks=[make_block("b", "预计铜价上涨。", article_id=2)]),
+        ]
+        with (
+            mock.patch.object(pipeline, "load_article", side_effect=[main, attachment]),
+            mock.patch.object(pipeline, "find_article_id", return_value=2),
+            mock.patch.object(pipeline, "extract_blocks", side_effect=results),
+        ):
+            result = pipeline.analyze_article(1, dry_run=True, settings=Settings())
+        self.assertIsNone(result.save_result)
+        self.assertEqual([(scope.product_id, scope.direction) for scope in result.scopes], [("cu", "bullish")])
+
+    def test_cli_single_skip_exits_successfully(self):
+        result = AnalysisResult(article_id=1, save_result=SaveResult(status="skipped", error_code="body_missing"))
+        with mock.patch.object(cli, "analyze_article", return_value=result), contextlib.redirect_stdout(io.StringIO()):
+            status = cli._analyze_one(1, Namespace(dry_run=False, output=None), Settings())
+        self.assertEqual(status, 0)
 
 
 class ReportFallbackTest(unittest.TestCase):
