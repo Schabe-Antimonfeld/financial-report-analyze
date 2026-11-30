@@ -9,7 +9,8 @@ import unittest
 from threading import Event
 from unittest.mock import patch
 
-from backend.config import FallbackSettings, Settings
+from backend.config import FallbackSettings, Settings, settings_from_dict
+from backend.errors import ConfigurationError
 from backend.fallback import (
     build_prompt,
     infer_direction,
@@ -380,11 +381,61 @@ class InferDirectionTest(unittest.TestCase):
             "data: " + json.dumps(event) + "\r\n\r\n"
         ).encode("utf-8")
         with patch("backend.fallback.http.client.HTTPSConnection") as connect:
-            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
             response.status = 200
             response.read1.side_effect = io.BytesIO(data).read1
             result = infer_direction(self.task, settings=self.model_settings(max_response_bytes=1024))
+            request = connection.request.call_args
+            self.assertEqual(json.loads(request.kwargs["body"]), {"content": build_prompt(self.task)})
+            self.assertNotIn("Authorization", request.kwargs["headers"])
         self.assertEqual(result.status, "abstained")
+
+    def test_openai_chat_completions_uses_configured_or_default_endpoint(self):
+        content = json.dumps({
+            "scope_id": self.task.scope_id, "direction": None,
+            "evidence": [], "inference_reason": "Insufficient evidence.",
+        })
+        choices = [
+            {"delta": {"role": "assistant"}, "finish_reason": None},
+            {"delta": {"content": content}, "finish_reason": None},
+            {"delta": {}, "finish_reason": "stop"},
+        ]
+        data = "".join(
+            "data: " + json.dumps({"choices": [choice]}) + "\n\n" for choice in choices
+        ) + "data: [DONE]\n\n"
+        for endpoint, host, path in [
+            ("", "api.openai.com", "/v1/chat/completions"),
+            ("https://model.example/custom/chat/completions", "model.example", "/custom/chat/completions"),
+        ]:
+            with self.subTest(endpoint=endpoint), patch("backend.fallback.http.client.HTTPSConnection") as connect:
+                connection = connect.return_value
+                response = connection.getresponse.return_value.__enter__.return_value
+                response.status = 200
+                response.read1.side_effect = io.BytesIO(data.encode()).read1
+                settings = settings_from_dict({"fallback": {
+                    "provider": "openai", "endpoint": endpoint, "enabled": True,
+                    "model_id": "gpt-4.1-mini", "api_token": "test-token",
+                }})
+                result = infer_direction(self.task, settings=settings)
+                self.assertEqual(result.status, "abstained")
+                connect.assert_called_once_with(host, None, timeout=10.0)
+                request = connection.request.call_args
+                self.assertEqual(request.args, ("POST", path))
+                self.assertEqual(request.kwargs["headers"]["Authorization"], "Bearer test-token")
+                self.assertEqual(json.loads(request.kwargs["body"]), {
+                    "model": "gpt-4.1-mini", "stream": True,
+                    "messages": [{"role": "user", "content": build_prompt(self.task)}],
+                })
+
+    def test_invalid_provider_and_missing_openai_model_are_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            settings_from_dict({"fallback": {"provider": "unsupported"}})
+        settings = settings_from_dict({"fallback": {"provider": "openai", "enabled": True}})
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            result = infer_direction(self.task, settings=settings)
+        self.assertEqual(result.error_code, "configuration_error")
+        connect.assert_not_called()
 
     def test_report_keeps_valid_opinion_alongside_invalid_targets_and_quotes(self):
         task = plan_report_fallback(RuleResult(scopes=[]), [make_block("b1", "铜价预计走高")])

@@ -710,6 +710,13 @@ def _table_blocks(
             header_rows += 1
         else:
             break
+    if not header_rows:
+        labels = [_inline_text(item.spec.node) for item in by_row.get(0, [])]
+        if labels and labels[0] in ROW_LABEL_HEADERS and any(
+            label in {"观点", "方向", "短期", "中期", "长期", "分析要点", "观点及操作建议"}
+            for label in labels[1:]
+        ):
+            header_rows = 1
 
     first_header = ""
     if header_rows:
@@ -950,6 +957,9 @@ class _HTMLEmitter:
             self._apply_heading(level, text)
             return [self._new_block("heading", text, self._heading_path(), node)]
 
+        if node.tag in {"div", "section", "main", "article", "body"} and not _is_leaf_div(node):
+            return self._mixed_blocks(node)
+
         child_blocks: list[Block] = []
         for child in node.children:
             child_blocks.extend(self._collect_blocks(child))
@@ -972,6 +982,35 @@ class _HTMLEmitter:
         if child_blocks and parent_text == child_text:
             return child_blocks
         return self._node_blocks(node, text, path) + child_blocks
+
+    def _mixed_blocks(self, node: _DomNode) -> list[Block]:
+        """Emit inline prose between nested blocks in its original reading order."""
+        blocks = []
+        pieces = []
+        has_prose = False
+
+        def flush() -> None:
+            if has_prose:
+                text = _clean_text("".join(pieces))
+                blocks.extend(self._line_blocks(node, text, self._heading_path()))
+            pieces.clear()
+
+        for part in node.parts:
+            if isinstance(part, str):
+                pieces.append(part)
+                has_prose = has_prose or bool(part.strip())
+            elif part.tag == "br":
+                pieces.append(BREAK)
+            elif part.tag in BLOCK_TAGS or not _is_leaf_div(part):
+                flush()
+                has_prose = False
+                blocks.extend(self._collect_blocks(part))
+            else:
+                text = _raw_text(part)
+                pieces.append(text)
+                has_prose = has_prose or (part.tag != "a" and bool(text.strip()))
+        flush()
+        return blocks
 
     def run(self) -> list[Block]:
         """执行整棵正文树的块提取。

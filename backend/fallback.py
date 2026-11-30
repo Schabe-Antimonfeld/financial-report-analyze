@@ -606,15 +606,30 @@ def _request_completion(
     *,
     max_bytes: int,
 ) -> str:
-    """向课程接口发一次请求并读完整流。
+    """向配置的模型接口发一次请求并读完整流。
 
     :param prompt: 完整提示。
     :param settings: 模型配置。
     :param max_bytes: 允许的响应字节上限。
     :return: 拼好的模型文本。
     """
+    endpoint = settings.endpoint.strip()
+    if settings.provider == "wenhua":
+        payload = {"content": prompt}
+    elif settings.provider == "openai":
+        endpoint = endpoint or "https://api.openai.com/v1/chat/completions"
+        model = settings.model_id.strip()
+        if not model or model == "course-fallback":
+            raise FallbackError("请配置 OpenAI 模型 ID", code="configuration_error")
+        payload = {
+            "model": model,
+            "messages": [{"role": "user", "content": prompt}],
+            "stream": True,
+        }
+    else:
+        raise FallbackError("模型接口类型无效", code="configuration_error")
     try:
-        target = urlsplit(settings.endpoint)
+        target = urlsplit(endpoint)
         port = target.port
     except ValueError as error:
         raise FallbackError("模型地址无效", code="configuration_error") from error
@@ -623,13 +638,13 @@ def _request_completion(
         or not target.hostname
         or target.username is not None
         or target.fragment
-        or any(ord(char) <= 32 or ord(char) == 127 for char in settings.endpoint)
+        or any(ord(char) <= 32 or ord(char) == 127 for char in endpoint)
     ):
         raise FallbackError(
             "模型地址必须是有效的 HTTPS 地址",
             code="configuration_error",
         )
-    body = json.dumps({"content": prompt}, ensure_ascii=False).encode("utf-8")
+    body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
     if settings.api_token:
         headers["Authorization"] = f"Bearer {settings.api_token}"
