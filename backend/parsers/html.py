@@ -9,6 +9,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
+from urllib.parse import unquote, urlsplit
 
 from backend.models import AttachmentRef, Block, ExtractionResult, Issue, RawArticle
 from backend.textutil import normalize_text
@@ -953,7 +954,18 @@ class _HTMLEmitter:
         for child in node.children:
             child_blocks.extend(self._collect_blocks(child))
         text = _text_with_breaks(node)
-        if not text or not self._is_candidate(node):
+        if not text:
+            return child_blocks
+        if not self._is_candidate(node):
+            parent = node.parent
+            parent_emits = parent is not None and self._is_candidate(parent)
+            if (
+                not child_blocks
+                and BREAK in text
+                and node.tag in {"span", "section", "div"}
+                and not parent_emits
+            ):
+                return self._line_blocks(node, text, path)
             return child_blocks
         parent_text = normalize_text(text.replace(BREAK, " "))
         child_text = normalize_text("".join(block.text for block in child_blocks))
@@ -969,19 +981,68 @@ class _HTMLEmitter:
         return self._collect_blocks(self.container)
 
 
-def _collect_attachments(container: _DomNode) -> list[AttachmentRef]:
-    """收集正文容器内的附件引用。
+def _resolve_attachment_path(
+    current_path: str, href: str
+) -> tuple[str | None, str | None]:
+    """把附件链接解析成 ``data/`` 下的规范相对路径。
+
+    :param current_path: 当前 HTML 的规范相对路径，如 ``data1/20240301/页.html``。
+    :param href: 原始链接。
+    :return: ``(相对路径, None)``；无法落在资料根内时返回 ``(None, 问题码)``，
+        问题码取 ``attachment_remote``、``attachment_outside_root`` 或
+        ``attachment_invalid``。
+    """
+    try:
+        target = urlsplit(href)
+    except ValueError:
+        return None, "attachment_invalid"
+    if target.scheme or target.netloc:
+        return None, "attachment_remote"
+
+    decoded = unquote(target.path).replace("\\", "/").strip()
+    if not decoded:
+        return None, "attachment_invalid"
+    if decoded.startswith("/"):
+        segments = decoded.split("/")
+    else:
+        base_dir = current_path.rsplit("/", 1)[0] if "/" in current_path else ""
+        segments = f"{base_dir}/{decoded}".split("/")
+
+    stack: list[str] = []
+    for segment in segments:
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if not stack:
+                return None, "attachment_outside_root"
+            stack.pop()
+            continue
+        stack.append(segment)
+    if not stack:
+        return None, "attachment_invalid"
+    return "/".join(stack), None
+
+
+def _collect_attachments(
+    container: _DomNode, article: RawArticle
+) -> tuple[list[AttachmentRef], list[Issue]]:
+    """收集正文容器内的附件引用并解析相对路径。
 
     :param container: 正文容器。
-    :return: 按文档顺序排列的附件引用。
+    :param article: 当前原文，用于确定链接所在目录。
+    :return: ``(附件引用, 问题列表)``；远端或越界链接仍保留引用并记问题码。
     """
     refs: list[AttachmentRef] = []
+    issues: list[Issue] = []
     for element in _iter_elements(container):
         if element.tag != "a":
             continue
         href = element.attrs.get("href", "").strip()
         if not href or not _is_attachment(href, element.attrs):
             continue
+        relative_path, problem = _resolve_attachment_path(article.relative_path, href)
+        if problem is not None:
+            issues.append(Issue(problem, None, f"附件链接不可用：{href}"))
         refs.append(
             AttachmentRef(
                 href=href,
@@ -990,9 +1051,10 @@ def _collect_attachments(container: _DomNode) -> list[AttachmentRef]:
                     "format": "html",
                     "element_index": element.index,
                 },
+                relative_path=relative_path,
             )
         )
-    return refs
+    return refs, issues
 
 
 def extract_html(article: RawArticle) -> ExtractionResult:
@@ -1012,18 +1074,27 @@ def extract_html(article: RawArticle) -> ExtractionResult:
     _prune(root)
     container = _choose_container(root)
     if container is None:
+        attachment_refs, attachment_issues = _collect_attachments(root, article)
         return ExtractionResult(
-            issues=[Issue("body_missing", None, "No readable report body")]
+            attachment_refs=attachment_refs,
+            issues=[
+                Issue("body_missing", None, "No readable report body"),
+                *attachment_issues,
+            ],
         )
     emitter = _HTMLEmitter(article, container)
     blocks = emitter.run()
+    attachment_refs, attachment_issues = _collect_attachments(container, article)
     if not blocks:
         return ExtractionResult(
-            attachments=_collect_attachments(container),
-            issues=[Issue("body_missing", None, "No readable report body")],
+            attachment_refs=attachment_refs,
+            issues=[
+                Issue("body_missing", None, "No readable report body"),
+                *attachment_issues,
+            ],
         )
     return ExtractionResult(
         blocks=blocks,
-        attachment_refs=_collect_attachments(container),
-        issues=emitter.issues,
+        attachment_refs=attachment_refs,
+        issues=[*emitter.issues, *attachment_issues],
     )
