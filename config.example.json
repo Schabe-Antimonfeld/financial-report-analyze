@@ -14,6 +14,7 @@
   "max_attachments": 8,
   "analyze_workers": 1,
   "fallback": {
+    "provider": "wenhua",
     "endpoint": "",
     "api_token": "",
     "model_id": "course-fallback",

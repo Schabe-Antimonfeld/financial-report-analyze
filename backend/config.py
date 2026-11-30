@@ -48,6 +48,7 @@ class FallbackSettings:
     max_response_bytes: int = 262144
     max_fragments: int = 3
     enabled: bool = False
+    provider: str = "wenhua"
 
 
 @dataclass(frozen=True)
@@ -259,6 +260,9 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         password=_text(database_raw, "password", ""),
         connect_timeout=_integer(database_raw, "connect_timeout", 10, minimum=1),
     )
+    provider = _text(fallback_raw, "provider", "wenhua").strip().lower()
+    if provider not in {"wenhua", "openai"}:
+        raise ConfigurationError("fallback.provider 必须是 wenhua 或 openai")
     fallback = FallbackSettings(
         endpoint=_text(fallback_raw, "endpoint"),
         api_token=_text(fallback_raw, "api_token"),
@@ -271,6 +275,7 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         ),
         max_fragments=_integer(fallback_raw, "max_fragments", 3, minimum=1),
         enabled=_boolean(fallback_raw, "enabled", False),
+        provider=provider,
     )
     return Settings(
         database=database,
