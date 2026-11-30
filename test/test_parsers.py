@@ -506,6 +506,33 @@ def test_attachment_only_page_keeps_reference() -> None:
     assert result.attachment_refs[0].relative_path == "data1/20240301/files/铜月报.PDF"
     assert result.attachment_refs[0].location["element_index"] >= 1
 
+def test_nested_leaf_div_span_has_no_duplicate() -> None:
+    """span 在叶子 div 内时只输出一次，不重复（回归）。"""
+    source = (
+        '<html><body><div id="js_content">'
+        "<span>铜：<br/>预计上涨</span>"
+        "</div></body></html>"
+    )
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+
+    texts = [block.text for block in result.blocks]
+    assert texts.count("铜：") == 1
+    assert sum(1 for text in texts if "预计上涨" in text) == 1
+
+
+def test_malformed_attachment_url_keeps_body() -> None:
+    """畸形附件 URL 不应让整篇解析失败（回归）。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文一段</p>'
+        '<a href="http://[bad]/x.pdf">坏链接</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 13))
+
+    assert any("正文一段" in block.text for block in result.blocks)
+    assert [ref.relative_path for ref in result.attachment_refs] == [None]
+    assert "attachment_invalid" in [issue.code for issue in result.issues]
+
 
 
 def test_encoding_error_result() -> None:

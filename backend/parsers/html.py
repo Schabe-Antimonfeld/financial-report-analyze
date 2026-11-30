@@ -957,11 +957,13 @@ class _HTMLEmitter:
         if not text:
             return child_blocks
         if not self._is_candidate(node):
+            parent = node.parent
+            parent_emits = parent is not None and self._is_candidate(parent)
             if (
                 not child_blocks
                 and BREAK in text
                 and node.tag in {"span", "section", "div"}
-                and (node.parent is None or node.parent.tag not in {"p", "li"})
+                and not parent_emits
             ):
                 return self._line_blocks(node, text, path)
             return child_blocks
@@ -990,7 +992,10 @@ def _resolve_attachment_path(
         问题码取 ``attachment_remote``、``attachment_outside_root`` 或
         ``attachment_invalid``。
     """
-    target = urlsplit(href)
+    try:
+        target = urlsplit(href)
+    except ValueError:
+        return None, "attachment_invalid"
     if target.scheme or target.netloc:
         return None, "attachment_remote"
 
