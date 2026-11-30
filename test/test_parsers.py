@@ -51,6 +51,34 @@ def _completed(stdout: bytes) -> subprocess.CompletedProcess[bytes]:
     )
 
 
+def test_mixed_html_keeps_prose_between_sections_in_reading_order():
+    html = """<article><div><h2>铜</h2><div>库存数据</div>
+        预计<strong>铜价</strong>下周震荡。<br>留意交割。
+        <h2>铝</h2>预计铝价短期偏弱。<div><a href="/">返回首页</a></div>
+        </div></article>"""
+    blocks = extract_blocks(_article(html.encode(), "html")).blocks
+    clauses = [block for block in blocks if block.text.startswith("预计")]
+    assert [(block.text, block.heading_path[-1]) for block in clauses] == [
+        ("预计铜价下周震荡。", "铜"), ("预计铝价短期偏弱。", "铝"),
+    ]
+    scopes = extract_opinions(blocks, ReportMetadata()).scopes
+    assert {(scope.scope_id, scope.direction) for scope in scopes} == {
+        ("cu||week:next", "range"), ("al||short_term", "bearish"),
+    }
+
+
+def test_plain_table_headers_link_forecast_to_row_product():
+    html = """<article><table><tr><td>品种</td><td>分析要点</td></tr>
+        <tr><td>铜</td><td>昨日价格下跌。预计短期偏强。</td></tr>
+        <tr><td>铝</td><td>预计锌价上涨。</td></tr></table></article>"""
+    blocks = extract_blocks(_article(html.encode(), "html")).blocks
+    [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+    assert (scope.scope_id, scope.direction) == ("cu||short_term", "bullish")
+    [evidence] = scope.evidence
+    assert evidence.quote == "预计短期偏强"
+    assert evidence.block_id == next(block.block_id for block in blocks if evidence.quote in block.text)
+
+
 def _pdf_xhtml() -> bytes:
     """构造两页的 bbox-layout XHTML。"""
     return """<?xml version="1.0" encoding="UTF-8"?>

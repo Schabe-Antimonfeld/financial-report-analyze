@@ -180,7 +180,9 @@ def _join_lines(blocks: list[Block]) -> list[Block]:
                 and not previous.text.endswith(("。", "！", "？", "；", "：", "!", "?", ";", ":", "."))
                 and not re.match(r"^(?:[■●◆【]|\d{1,2}[、.]|[一二三四五六七八九十]+、)", block.text)
                 and abs(left[0] - right[0]) <= height * 0.45
-                and -height * 0.15 <= gap <= height * 0.75
+                and -height * 0.15 <= gap <= height * (
+                    1.05 if left[2] - left[0] >= 22 * height else 0.75
+                )
                 and height * 0.75 <= right[3] - right[1] <= height * 1.25
                 and right[2] <= left[2] + height * 2
             ):

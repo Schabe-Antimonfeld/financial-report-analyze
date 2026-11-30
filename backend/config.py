@@ -48,6 +48,29 @@ class FallbackSettings:
     max_response_bytes: int = 262144
     max_fragments: int = 3
     enabled: bool = False
+    provider: str = "wenhua"
+
+
+@dataclass(frozen=True)
+class AdminSettings:
+    """管理员页面配置。
+
+    ``token`` 为空时管理端接口一律返回 503，页面只显示「尚未配置」提示，
+    避免误把没有鉴权的录入接口暴露到内网。
+    """
+
+    token: str = field(default="", repr=False)
+    session_hours: int = 8
+    max_upload_bytes: int = 64 * 1024 * 1024
+    max_files_per_request: int = 20
+    page_size: int = 50
+    max_page_size: int = 200
+    audit_limit: int = 200
+
+    @property
+    def is_token_set(self) -> bool:
+        """是否已在本地配置中填写管理令牌。"""
+        return bool(self.token)
 
 
 @dataclass(frozen=True)
@@ -259,6 +282,9 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         password=_text(database_raw, "password", ""),
         connect_timeout=_integer(database_raw, "connect_timeout", 10, minimum=1),
     )
+    provider = _text(fallback_raw, "provider", "wenhua").strip().lower()
+    if provider not in {"wenhua", "openai"}:
+        raise ConfigurationError("fallback.provider 必须是 wenhua 或 openai")
     fallback = FallbackSettings(
         endpoint=_text(fallback_raw, "endpoint"),
         api_token=_text(fallback_raw, "api_token"),
@@ -271,6 +297,7 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         ),
         max_fragments=_integer(fallback_raw, "max_fragments", 3, minimum=1),
         enabled=_boolean(fallback_raw, "enabled", False),
+        provider=provider,
     )
     return Settings(
         database=database,

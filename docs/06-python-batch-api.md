@@ -164,6 +164,10 @@ python -m backend.cli api --port 8000
   `X-Evidence-Bytes`（字节数），便于对照 `data/` 目录；
 - 超过 `api.max_source_bytes` 返回 `413 source_too_large`，证据不存在返回 `404`。
 
+数据录入与清洗走独立的管理端，页面在 `/admin`，接口在 `/admin/*`，使用单独的
+`admin.token`；需要证据对应的**完整源文件**时用 `GET /admin/evidence/{id}/file`。
+详见 [07-admin-console.md](07-admin-console.md)。
+
 在客户端终端中设置 `REPORTS_API_TOKEN` 后，可以执行以下请求。
 
 ```powershell

@@ -188,6 +188,37 @@ class TestExtractMetadata(unittest.TestCase):
 class TestExtractOpinions(unittest.TestCase):
     """观点规则测试。"""
 
+    def test_price_forecast_outranks_session_recap(self):
+        blocks = [
+            _block("scope", 1, "paragraph", "期货研究报告|天然橡胶日报2024-03-14"),
+            _block("past", 2, "paragraph", "周四胶价上涨。"),
+            _block("outlook", 3, "paragraph", "胶价短线延续偏弱运行。"),
+        ]
+        [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+        self.assertEqual((scope.scope_id, scope.direction), ("ru||short_term", "bearish"))
+        self.assertEqual(scope.evidence[0].block_id, "outlook")
+
+    def test_labeled_contract_keeps_exact_prefix_and_source_quote(self):
+        quote = "核心观点：CU2405谨慎偏多"
+        [scope] = extract_opinions([_block("b", 1, "paragraph", quote)], ReportMetadata()).scopes
+        self.assertEqual((scope.contract, scope.direction), ("CU2405", "bullish"))
+        self.assertEqual(scope.evidence[0].quote, quote)
+
+    def test_past_session_ends_when_the_report_returns_to_its_forecast(self):
+        for prefix in ("", "核心观点："):
+            with self.subTest(prefix=prefix):
+                quote = prefix + "周一夜盘，玻璃弱势下跌，预计玻璃短期偏强。"
+                scopes = extract_opinions([_block("b", 1, "paragraph", quote)], ReportMetadata()).scopes
+                self.assertEqual([(s.direction, s.outlook_text) for s in scopes if s.direction],
+                                 [("bullish", "预计玻璃短期偏强")])
+
+    def test_multi_product_report_cannot_supply_an_implicit_target(self):
+        blocks = [
+            _block("title", 1, "paragraph", "期货研究报告|玻璃纯碱日报2024-03-14"),
+            _block("outlook", 2, "paragraph", "预计短期维持宽幅区间运行。"),
+        ]
+        self.assertFalse(any(s.direction for s in extract_opinions(blocks, ReportMetadata()).scopes))
+
     def test_profiles_cover_the_observed_institutions_and_formats(self):
         self.assertEqual(len(PROFILES), 85)
         self.assertEqual(sum("html" in offers for offers in PROFILES.values()), 67)
