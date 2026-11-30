@@ -19,7 +19,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -292,6 +292,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Cache-Control": "private, no-store",
             },
         )
+
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        """根路径跳到管理台，避免直接访问域名时看到 404。"""
+        return RedirectResponse("/admin", status_code=307)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> RedirectResponse:
+        """浏览器默认请求的站点图标，转到管理台自带图标。"""
+        return RedirectResponse("/admin/static/favicon.svg", status_code=307)
 
     app.include_router(queries)
     app.include_router(create_admin_router(active_settings))

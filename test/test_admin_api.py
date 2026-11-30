@@ -125,6 +125,16 @@ class AsgiCase(unittest.IsolatedAsyncioTestCase):
 
 
 class AdminPageTest(AsgiCase):
+    async def test_root_redirects_to_admin_and_favicon(self):
+        """访问根路径跳到管理台，站点图标也指向管理台图标，避免 404。"""
+        app = create_app(admin_settings())
+        status, headers, _, _ = await self.request(app, "/")
+        self.assertEqual(status, 307)
+        self.assertEqual(headers["location"], "/admin")
+        status, headers, _, _ = await self.request(app, "/favicon.ico")
+        self.assertEqual(status, 307)
+        self.assertEqual(headers["location"], "/admin/static/favicon.svg")
+
     async def test_page_and_assets_are_public_but_framed_out(self):
         """页面本身的正文不依赖登录，靠接口鉴权；页面禁止被第三方嵌套。"""
         app = create_app(admin_settings())
