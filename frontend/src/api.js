@@ -37,6 +37,37 @@ http.interceptors.response.use(
 export const fetchTrends = (params) => http.get('/opinion-trends', { params })
 export const fetchOpinions = (params) => http.get('/opinions', { params })
 export const fetchOpinionDetail = (id) => http.get(`/opinions/${id}`)
-// 返回 Blob：PDF/PNG 是文件字节，HTML 是 { format, text, heading_path }
+// 只是一句摘录：HTML 类型只有 quote，不含全文
 export const fetchEvidence = (id) => http.get(`/evidence/${id}/source`, { responseType: 'blob' })
+
+// 整份原文：要读响应头里的文件路径与字节数，所以用"不脱壳"的实例（返回完整 response）
+const raw = axios.create({ baseURL: '/api', timeout: 30000 })
+
+raw.interceptors.request.use((config) => {
+  if (TOKEN) config.headers.Authorization = `Bearer ${TOKEN}`
+  return config
+})
+
+raw.interceptors.response.use(
+  (res) => res,
+  async (err) => {
+    let data = err.response?.data
+    if (data instanceof Blob) {
+      try {
+        data = JSON.parse(await data.text())
+      } catch {
+        data = null
+      }
+    }
+    const error = new Error(data?.detail || data?.error || err.message)
+    error.status = err.response?.status
+    error.code = data?.error
+    return Promise.reject(error)
+  }
+)
+
+// res.data 是整份文件的 Blob；res.headers['x-evidence-path'] 是原文件相对路径
+export const fetchEvidenceDocument = (id) =>
+  raw.get(`/evidence/${id}/document`, { responseType: 'blob' })
+
 export const fetchHealth = () => http.get('/health')

@@ -12,6 +12,7 @@ import logging
 from collections.abc import AsyncIterator, Mapping
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
@@ -24,6 +25,7 @@ from backend import __version__
 from backend.api_queries import (
     OpinionFilters,
     count_reports,
+    get_evidence_document,
     get_evidence_source,
     get_opinion,
     get_trend_points,
@@ -280,6 +282,37 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "Content-Disposition": f'inline; filename="evidence-{evidence_id}.{suffix}"',
                 "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "private, no-store",
+            },
+        )
+
+    @queries.get("/evidence/{evidence_id}/document")
+    def get_evidence_document_endpoint(evidence_id: int) -> Response:
+        """返回证据对应的**完整原文文件**（PDF/PNG/HTML 均为原始字节）。
+
+        与 ``/source`` 的区别：``/source`` 只回证据片段（HTML 为一句摘录），
+        ``/document`` 回整个原始文件，用于"查看原文"。
+        """
+        document = get_evidence_document(evidence_id, settings=active_settings)
+        if document is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "evidence_not_found", "detail": "证据不存在"},
+            )
+        media_type = document["media_type"]
+        if document["encoding"]:
+            # HTML 按文件自身编码声明，避免 GBK 页面显示成乱码
+            media_type = f"{media_type}; charset={document['encoding']}"
+        suffix = document["format"]
+        return Response(
+            content=document["content"],
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f'inline; filename="evidence-{evidence_id}.{suffix}"',
+                "X-Content-Type-Options": "nosniff",
+                "Cache-Control": "private, no-store",
+                # 原文是爬取的不受信任内容：带文件的真实路径，便于对照 data 目录
+                "X-Evidence-Path": quote(document["relative_path"], safe="/._-"),
+                "X-Evidence-Bytes": str(document["byte_size"]),
             },
         )
 

@@ -7,7 +7,7 @@ import {
   fetchTrends,
   fetchOpinions,
   fetchOpinionDetail,
-  fetchEvidence,
+  fetchEvidenceDocument,
   fetchHealth,
 } from './api'
 
@@ -241,7 +241,9 @@ async function handleChartClick(date) {
       const { all, visible } = await fetchDayOpinions(date)
       selectedDayOpinions.value = visible
       excludedReview.value = all.length - visible.length
-      await hydrateDetails(visible)
+      // 必须传 .value（响应式代理）：直接改 visible 里的原始对象不会触发重渲染，
+      // 那样 evidenceId / content 只存在内存里，按钮和正文永远不会出现。
+      await hydrateDetails(selectedDayOpinions.value)
     } catch (e) {
       errorMsg.value = e?.message || '明细加载失败'
       selectedDayOpinions.value = []
@@ -353,34 +355,67 @@ async function hydrateDetails(list) {
   })
 }
 
+/** 弹窗里展开的原文 Blob URL，关闭弹窗时必须统一回收 */
+const docUrls = new Set()
+
+function formatBytes(bytes) {
+  if (!bytes) return ''
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+/** 没拿到 evidenceId 时再查一次详情兜底 */
+async function ensureEvidenceId(op) {
+  if (op.evidenceId) return op.evidenceId
+  const detail = await withRetry(() => fetchOpinionDetail(op.id))
+  const evidences = detail?.evidence || []
+  const evidence = evidences.find((e) => e.kind === 'outlook') || evidences[0]
+  if (!evidence?.id) return null
+  op.evidenceId = evidence.id
+  return evidence.id
+}
+
 /**
- * 打开证据原文。
- * 注意：不能用 <a href="/api/evidence/1/source"> 直接跳转——那种请求带不上
- * Authorization 头，后端会回 401。必须先用 axios 取回 Blob 再打开。
+ * 查看原文：取回**整份原始文件**（不是那一句摘录），在卡片里用 iframe 展开。
+ * 不能用 <a href> 直接跳后端地址——那种请求带不上 Authorization 头，会 401。
+ * HTML 用 sandbox 隔离（防执行原文里的脚本）；PDF/PNG 交给浏览器自带查看器。
  */
 async function openEvidence(op) {
-  if (!op.evidenceId) return
+  // 已经展开 → 收起
+  if (op.docUrl) {
+    URL.revokeObjectURL(op.docUrl)
+    docUrls.delete(op.docUrl)
+    op.docUrl = ''
+    return
+  }
+  op.docError = ''
+  op.docLoading = true
   try {
-    const blob = await fetchEvidence(op.evidenceId)
-    if (blob?.type?.includes('json')) {
-      // HTML 原文：后端返回 { format, text, heading_path }，直接内联展示
-      const payload = JSON.parse(await blob.text())
-      op.sourceText = payload.text || op.quote
-      op.headingPath = payload.heading_path || op.headingPath
+    const evidenceId = await ensureEvidenceId(op)
+    if (!evidenceId) {
+      op.docError = '该观点没有可回查的证据'
       return
     }
-    // PDF / PNG：用对象 URL 打开，60 秒后回收
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank', 'noopener')
-    setTimeout(() => URL.revokeObjectURL(url), 60000)
+    const res = await withRetry(() => fetchEvidenceDocument(evidenceId))
+    const blob = res.data
+    op.docFormat = (blob?.type || '').includes('pdf') ? 'pdf' : (blob?.type || '').includes('png') ? 'png' : 'html'
+    op.docPath = decodeURIComponent(res.headers['x-evidence-path'] || '')
+    op.docBytes = Number(res.headers['x-evidence-bytes'] || blob?.size || 0)
+    op.docUrl = URL.createObjectURL(blob)
+    docUrls.add(op.docUrl)
   } catch (e) {
-    errorMsg.value = e?.message || '原文加载失败'
+    op.docError = e?.message || '原文加载失败'
+  } finally {
+    op.docLoading = false
   }
 }
 
-// 弹窗关闭时销毁图表，防止内存泄漏
+// 弹窗关闭时销毁图表并回收原文 URL，防止内存泄漏
 function closeModal() {
   showModal.value = false
+  for (const url of docUrls) URL.revokeObjectURL(url)
+  docUrls.clear()
   if (pieChart) {
     pieChart.dispose()
     pieChart = null
@@ -443,15 +478,25 @@ function closeModal() {
                 </div>
                 <p class="op-content">{{ op.content }}</p>
                 <p v-if="op.quote && op.quote !== op.content" class="op-quote">证据：{{ op.quote }}</p>
-                <div v-if="op.sourceText" class="op-source">
-                  <p class="op-source-text">{{ op.sourceText }}</p>
-                  <p v-if="op.headingPath.length" class="op-path">
-                    出处：{{ op.headingPath.join(' › ') }}
-                  </p>
+                <p v-if="op.headingPath.length" class="op-path">
+                  出处：{{ op.headingPath.join(' › ') }}
+                </p>
+                <div v-if="!useMock" class="op-actions">
+                  <button class="op-link" :disabled="op.docLoading" @click="openEvidence(op)">
+                    {{ op.docLoading ? '加载原文…' : op.docUrl ? '收起原文' : '查看原文 ↗' }}
+                  </button>
+                  <span v-if="op.docPath" class="op-docpath">
+                    {{ op.docPath }} · {{ formatBytes(op.docBytes) }}
+                  </span>
                 </div>
-                <button v-if="op.evidenceId" class="op-link" @click="openEvidence(op)">
-                  查看原文 ↗
-                </button>
+                <p v-if="op.docError" class="op-error">{{ op.docError }}</p>
+                <iframe
+                  v-if="op.docUrl"
+                  :src="op.docUrl"
+                  :sandbox="op.docFormat === 'html' ? '' : null"
+                  class="doc-frame"
+                  title="原文"
+                ></iframe>
               </div>
             </div>
             <p v-else class="empty-text">{{ detailLoading ? '加载中…' : '当天暂无明细' }}</p>
@@ -597,7 +642,21 @@ h1 { font-size: 20px; margin: 0; }
   margin-bottom: 12px;
 }
 .op-source-text { font-size: 13px; color: #78350f; line-height: 1.6; margin: 0 0 6px; }
-.op-path { font-size: 12px; color: #a16207; margin: 0; }
+.op-path { font-size: 12px; color: #a16207; margin: 0 0 8px; }
+
+.op-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.op-docpath { font-size: 12px; color: #9ca3af; word-break: break-all; }
+.op-error { font-size: 13px; color: #dc2626; margin: 8px 0 0; }
+
+/* 原文阅读区：整份文件渲染在这里 */
+.doc-frame {
+  width: 100%;
+  height: 460px;
+  margin-top: 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #fff;
+}
 
 .op-content {
   font-size: 14px;
@@ -618,6 +677,7 @@ h1 { font-size: 20px; margin: 0; }
   cursor: pointer;
 }
 .op-link:hover { text-decoration: underline; }
+.op-link:disabled { color: #9ca3af; cursor: default; text-decoration: none; }
 
 .empty-text { color: #999; text-align: center; margin-top: 40px; }
 </style>

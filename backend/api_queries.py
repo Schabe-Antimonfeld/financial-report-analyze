@@ -632,6 +632,84 @@ def get_evidence_source(
     }
 
 
+DOCUMENT_MEDIA = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "html": "text/html",
+}
+
+
+def get_evidence_document(
+    evidence_id: int,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, Any] | None:
+    """读取证据对应的**完整原文文件**。
+
+    与 :func:`get_evidence_source` 的区别：``source`` 只回证据片段（HTML 连
+    片段都是摘录，不含全文）；``document`` 回整个原始文件的字节，供"查看原文"
+    使用。HTML 会额外探测编码，便于按原编码声明 ``charset``。
+
+    :param evidence_id: 证据 ID。
+    :param settings: 运行配置。
+    :return: ``{"format", "content", "media_type", "encoding", "relative_path",
+        "byte_size"}``，不存在时为 ``None``。
+    :raises QueryLimitError: 原文超过大小上限。
+    :raises ArticleNotFoundError: 原文版本已不可读。
+    """
+    settings = settings or get_settings()
+    with open_connection(settings, autocommit=True) as connection:
+        cursor = connection.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                """
+                SELECT HEX(e.content_hash) AS content_hash, c.file_format,
+                       c.byte_size, a.relative_path
+                FROM opinion_evidence AS e
+                JOIN raw_article_versions AS v
+                  ON v.article_id = e.raw_article_id AND v.content_hash = e.content_hash
+                JOIN raw_contents AS c ON c.content_hash = v.content_hash
+                JOIN raw_articles AS a ON a.id = e.raw_article_id
+                WHERE e.id = %s
+                """,
+                (evidence_id,),
+            )
+            row = cursor.fetchone()
+            if row is None or row["file_format"] not in DOCUMENT_MEDIA:
+                return None
+            limit = settings.api_max_source_bytes
+            if row["byte_size"] > limit:
+                raise QueryLimitError("原文超过下载大小上限", code="source_too_large")
+            cursor.execute(
+                "SELECT content FROM raw_contents WHERE content_hash = UNHEX(%s)",
+                (row["content_hash"],),
+            )
+            blob = cursor.fetchone()
+            if blob is None:
+                raise ArticleNotFoundError("原文不可读取")
+        finally:
+            cursor.close()
+
+    content = bytes(blob["content"])
+    encoding: str | None = None
+    if row["file_format"] == "html":
+        # 延迟导入：只有查看 HTML 原文时才需要解析器的编码探测
+        from backend.parsers.html import decode_html
+
+        try:
+            _text, encoding = decode_html(content)
+        except ValueError:
+            encoding = None
+    return {
+        "format": row["file_format"],
+        "content": content,
+        "media_type": DOCUMENT_MEDIA[row["file_format"]],
+        "encoding": encoding,
+        "relative_path": row["relative_path"],
+        "byte_size": row["byte_size"],
+    }
+
+
 def count_reports(
     *,
     settings: Settings | None = None,
