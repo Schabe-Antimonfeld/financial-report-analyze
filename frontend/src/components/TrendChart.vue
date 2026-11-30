@@ -6,10 +6,13 @@ const props = defineProps({
   data: { type: Array, default: () => [] },
   chartType: { type: String, default: 'stack' },
 })
+
+// 1. 定义 emit
+const emit = defineEmits(['chart-click'])
+
 const chartEl = ref(null)
 let chart = null
 
-// 红涨绿跌黄震荡
 const COLORS = { bullish: '#ef4444', bearish: '#22c55e', range: '#f59e0b' }
 
 function buildOption(points) {
@@ -49,8 +52,19 @@ onMounted(async () => {
   await nextTick()
   chart = echarts.init(chartEl.value)
   render()
+  
+  // ======== 2. 重点：绑定点击事件 ========
+  chart.on('click', (params) => {
+    console.log('图表被点击了，参数：', params) // 看看控制台有没有打印
+    // 注意：在堆叠图中，点击空白处或图例也会触发，需要判断 params.componentType
+    if (params.componentType === 'series' && params.name) {
+      emit('chart-click', params.name)
+    }
+  })
+  
   window.addEventListener('resize', resize)
 })
+
 onBeforeUnmount(() => {
   window.removeEventListener('resize', resize)
   chart?.dispose()
