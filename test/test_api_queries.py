@@ -7,13 +7,16 @@ import unittest
 from unittest.mock import patch
 
 from backend.api_queries import (
+    FACET_CONTRACT_LIMIT,
     OpinionFilters,
     UNKNOWN_SORT_DAY,
     aggregate_trends,
     build_opinion_where,
     decode_cursor,
     encode_cursor,
+    get_evidence_document,
     get_evidence_source,
+    get_query_facets,
     get_trend_points,
 )
 from backend.config import Settings
@@ -247,6 +250,119 @@ class AggregateTrendsTest(unittest.TestCase):
     def test_empty_input_returns_no_points(self) -> None:
         """没有数据时不构造假 0% 点。"""
         self.assertEqual(aggregate_trends([]), [])
+
+
+class EvidenceDocumentTest(unittest.TestCase):
+    """完整原文文件：与摘录接口的区别、大小上限、编码探测。"""
+
+    def row(self, **overrides):
+        row = {
+            "content_hash": "a" * 64,
+            "file_format": "html",
+            "byte_size": 10,
+            "relative_path": "data1/20240301/a.html",
+        }
+        row.update(overrides)
+        return row
+
+    def test_html_returns_whole_file_with_encoding(self):
+        """HTML 返回整篇字节并探测编码，而不是只给摘录。"""
+        content = '<html><head><meta charset="gbk"></head><body>中文正文</body></html>'.encode("gbk")
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.side_effect = [self.row(byte_size=len(content)), {"content": content}]
+            document = get_evidence_document(1, settings=Settings(api_max_source_bytes=1024))
+        self.assertEqual(document["content"], content)
+        self.assertEqual(document["media_type"], "text/html")
+        # 解析器把 gbk 归一到 gb18030，两者都能正确解码
+        self.assertTrue(str(document["encoding"]).startswith("gb"))
+        self.assertEqual(document["relative_path"], "data1/20240301/a.html")
+        self.assertEqual(document["byte_size"], len(content))
+
+    def test_pdf_has_no_encoding(self):
+        """PDF 不做编码探测，直接给字节与媒体类型。"""
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.side_effect = [self.row(file_format="pdf", byte_size=4), {"content": b"%PDF"}]
+            document = get_evidence_document(1, settings=Settings())
+        self.assertEqual((document["content"], document["media_type"]), (b"%PDF", "application/pdf"))
+        self.assertIsNone(document["encoding"])
+
+    def test_size_limit_is_checked_before_reading_blob(self):
+        """超过上限只查一次，不会把 BLOB 读进内存。"""
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.return_value = self.row(byte_size=100)
+            with self.assertRaises(QueryLimitError) as raised:
+                get_evidence_document(1, settings=Settings(api_max_source_bytes=10))
+        self.assertEqual(raised.exception.code, "source_too_large")
+        self.assertEqual(cursor.execute.call_count, 1)
+
+    def test_missing_evidence_returns_none(self):
+        """证据不存在返回 None，由路由转 404。"""
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.return_value = None
+            self.assertIsNone(get_evidence_document(1, settings=Settings()))
+
+    def test_unsupported_format_returns_none(self):
+        """格式不在白名单时按不存在处理。"""
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchone.return_value = self.row(file_format="docx")
+            self.assertIsNone(get_evidence_document(1, settings=Settings()))
+
+
+class QueryFacetsTest(unittest.TestCase):
+    """筛选面板取值：词表 + 库里实际分布。"""
+
+    def test_products_periods_contracts(self):
+        """品种来自词表，周期按条数排序，词表外周期与合约来自库。"""
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchall.side_effect = [
+                [
+                    {"period_key": "short_term", "c": 5},
+                    {"period_key": "intraday", "c": 2},
+                    {"period_key": "custom", "c": 1},
+                ],
+                [
+                    {"contract_key": "CU2404", "product_id": "cu", "c": 3},
+                    {"contract_key": "RB2405", "product_id": "rb", "c": 1},
+                ],
+            ]
+            facets = get_query_facets(settings=Settings())
+
+        self.assertTrue(facets["products"])
+        first = facets["products"][0]
+        self.assertEqual(set(first), {"value", "label", "hint", "code"})
+        self.assertIn({"value": "cu", "label": "铜", "hint": "SHFE", "code": "CU"}, facets["products"])
+
+        values = [item["value"] for item in facets["periods"]]
+        self.assertEqual(values[0], "short_term")
+        self.assertEqual(values.count("unspecified"), 1)
+        self.assertIn("custom", values)
+        unspecified = next(item for item in facets["periods"] if item["value"] == "unspecified")
+        self.assertEqual(unspecified["label"], "未指定")
+
+        self.assertEqual(
+            [(item["value"], item["product_id"]) for item in facets["contracts"]],
+            [("CU2404", "cu"), ("RB2405", "rb")],
+        )
+        self.assertIn("3 条", facets["contracts"][0]["hint"])
+
+    def test_limit_is_applied_to_contracts(self):
+        """合约查询带上数量上限，避免下拉框过大。"""
+        with patch("backend.api_queries.open_connection") as connect:
+            cursor = connect.return_value.__enter__.return_value.cursor.return_value
+            cursor.fetchall.side_effect = [[], []]
+            get_query_facets(settings=Settings())
+        executed = [
+            call.args[1]
+            for call in cursor.execute.call_args_list
+            if len(call.args) > 1 and call.args[1]
+        ]
+        self.assertEqual(executed[-1], (FACET_CONTRACT_LIMIT,))
 
 
 class QueryLimitTest(unittest.TestCase):

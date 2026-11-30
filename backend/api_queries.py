@@ -632,6 +632,182 @@ def get_evidence_source(
     }
 
 
+DOCUMENT_MEDIA = {
+    "pdf": "application/pdf",
+    "png": "image/png",
+    "html": "text/html",
+}
+
+
+def get_evidence_document(
+    evidence_id: int,
+    *,
+    settings: Settings | None = None,
+) -> dict[str, Any] | None:
+    """读取证据对应的**完整原文文件**。
+
+    与 :func:`get_evidence_source` 的区别：``source`` 只回证据片段（HTML 连片段
+    都是摘录），``document`` 回整个原始文件的字节，供前端「查看原文」。HTML 额外
+    探测编码，路由按实际编码声明 ``charset``，避免 GBK 页面显示成乱码。
+
+    :param evidence_id: 证据 ID。
+    :param settings: 运行配置。
+    :return: ``{"format", "content", "media_type", "encoding", "relative_path",
+        "byte_size"}``；证据不存在或格式不支持时为 ``None``。
+    :raises QueryLimitError: 原文超过下载大小上限。
+    :raises ArticleNotFoundError: 原文版本已不可读。
+    """
+    settings = settings or get_settings()
+    with open_connection(settings, autocommit=True) as connection:
+        cursor = connection.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                """
+                SELECT HEX(e.content_hash) AS content_hash, c.file_format,
+                       c.byte_size, a.relative_path
+                FROM opinion_evidence AS e
+                JOIN raw_article_versions AS v
+                  ON v.article_id = e.raw_article_id AND v.content_hash = e.content_hash
+                JOIN raw_contents AS c ON c.content_hash = v.content_hash
+                JOIN raw_articles AS a ON a.id = e.raw_article_id
+                WHERE e.id = %s
+                """,
+                (evidence_id,),
+            )
+            row = cursor.fetchone()
+            if row is None or row["file_format"] not in DOCUMENT_MEDIA:
+                return None
+            limit = settings.api_max_source_bytes
+            if row["byte_size"] > limit:
+                raise QueryLimitError("原文超过下载大小上限", code="source_too_large")
+            cursor.execute(
+                """
+                SELECT content FROM raw_contents
+                WHERE content_hash = UNHEX(%s) AND OCTET_LENGTH(content) <= %s
+                """,
+                (row["content_hash"], limit),
+            )
+            blob = cursor.fetchone()
+            if blob is None:
+                raise ArticleNotFoundError("原文不可读取")
+        finally:
+            cursor.close()
+
+    content = bytes(blob["content"])
+    encoding: str | None = None
+    if row["file_format"] == "html":
+        # 延迟导入：只有查看 HTML 原文时才需要解析器的编码探测
+        from backend.parsers.html import decode_html
+
+        try:
+            _text, encoding = decode_html(content)
+        except ValueError:
+            encoding = None
+    return {
+        "format": row["file_format"],
+        "content": content,
+        "media_type": DOCUMENT_MEDIA[row["file_format"]],
+        "encoding": encoding,
+        "relative_path": row["relative_path"],
+        "byte_size": int(row["byte_size"]),
+    }
+
+
+FACET_CONTRACT_LIMIT = 300
+
+
+def get_query_facets(*, settings: Settings | None = None) -> dict[str, Any]:
+    """汇总筛选面板下拉框需要的取值：品种、周期、合约。
+
+    品种取解析器的权威词表（与规则层识别的 ID 完全一致）；周期取规则层的期限口径，
+    并按库里实际条数排序；合约没有词表，只能取库里实际出现过的，并带上所属品种，
+    供前端按品种过滤。
+
+    :param settings: 运行配置。
+    :return: ``{"products": [...], "periods": [...], "contracts": [...]}``。
+        ``products`` 项形如 ``{"value", "label", "hint", "code"}``，
+        ``periods`` 项形如 ``{"value", "label", "hint"}``，
+        ``contracts`` 项形如 ``{"value", "label", "hint", "product_id"}``。
+    """
+    settings = settings or get_settings()
+    # 延迟导入：只有打开筛选面板时才需要词表
+    from backend.rules import PERIOD_DEFINITIONS, PERIOD_WORDS, PRODUCTS
+
+    products = [
+        {
+            "value": product["product_id"],
+            "label": product["name"],
+            "hint": product["exchange"],
+            # 合约代码前缀，前端用它拼「如 RB2510」这类提示
+            "code": product["code"],
+        }
+        for product in PRODUCTS
+    ]
+
+    with open_connection(settings, autocommit=True) as connection:
+        cursor = connection.cursor(dictionary=True)
+        try:
+            cursor.execute(
+                "SELECT period_key, COUNT(*) AS c FROM opinions GROUP BY period_key"
+            )
+            period_counts = {
+                row["period_key"]: int(row["c"]) for row in cursor.fetchall()
+            }
+            cursor.execute(
+                """
+                SELECT contract_key, product_id, COUNT(*) AS c
+                FROM opinions
+                WHERE contract_key <> ''
+                GROUP BY contract_key, product_id
+                ORDER BY c DESC, contract_key, product_id
+                LIMIT %s
+                """,
+                (FACET_CONTRACT_LIMIT,),
+            )
+            contract_rows = cursor.fetchall()
+        finally:
+            cursor.close()
+
+    # 同一个周期键可能有多个中文说法（日内/日间），取最短的那个
+    labels: dict[str, str] = {}
+    for word, key in PERIOD_WORDS.items():
+        if key not in labels or len(word) < len(labels[key]):
+            labels[key] = word
+    labels["unspecified"] = "未指定"
+
+    periods: list[dict[str, Any]] = []
+    for key, definition in PERIOD_DEFINITIONS.items():
+        count = period_counts.pop(key, 0)
+        periods.append(
+            {
+                "value": key,
+                "label": labels.get(key, key),
+                "hint": f"{definition or '未指定期限'} · {count} 条",
+                "_count": count,
+            }
+        )
+    # 词表外的取值（历史数据或人工写入）追加进来，避免筛选面板漏值
+    for key, count in period_counts.items():
+        periods.append(
+            {"value": key, "label": key, "hint": f"{count} 条", "_count": count}
+        )
+    periods.sort(key=lambda item: -item["_count"])
+    for item in periods:
+        item.pop("_count", None)
+
+    contracts = [
+        {
+            "value": row["contract_key"],
+            "label": row["contract_key"],
+            "hint": f"{int(row['c'])} 条",
+            # 所属品种：前端按品种过滤合约下拉
+            "product_id": row["product_id"],
+        }
+        for row in contract_rows
+    ]
+    return {"products": products, "periods": periods, "contracts": contracts}
+
+
 def count_reports(
     *,
     settings: Settings | None = None,

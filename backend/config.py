@@ -74,6 +74,28 @@ class AdminSettings:
 
 
 @dataclass(frozen=True)
+class AdminSettings:
+    """管理员页面配置。
+
+    ``token`` 为空时管理端接口一律返回 503，页面只显示「尚未配置」提示，
+    避免误把没有鉴权的录入接口暴露到内网。
+    """
+
+    token: str = field(default="", repr=False)
+    session_hours: int = 8
+    max_upload_bytes: int = 64 * 1024 * 1024
+    max_files_per_request: int = 20
+    page_size: int = 50
+    max_page_size: int = 200
+    audit_limit: int = 200
+
+    @property
+    def is_token_set(self) -> bool:
+        """是否已在本地配置中填写管理令牌。"""
+        return bool(self.token)
+
+
+@dataclass(frozen=True)
 class Settings:
     """一次进程运行使用的全部配置。"""
 
