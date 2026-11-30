@@ -1,91 +1,65 @@
-<template>
-  <aside class="filter-panel">
-    <h3><i>🔍</i> 筛选条件</h3>
-
-    <div class="filter-group">
-      <label>📦 期货品种</label>
-      <select v-model="localVariety" @change="emitChange">
-        <option v-for="v in varieties" :key="v" :value="v">{{ v }}</option>
-      </select>
-    </div>
-
-    <div class="filter-group">
-      <label>🏢 期货公司</label>
-      <select v-model="localCompany" @change="emitChange">
-        <option value="all">全部公司</option>
-        <option v-for="c in companies" :key="c" :value="c">{{ c }}</option>
-      </select>
-    </div>
-
-    <div class="filter-group">
-      <label>⚖️ 观点类型</label>
-      <select v-model="localView" @change="emitChange">
-        <option value="all">全部观点</option>
-        <option value="看涨">看涨</option>
-        <option value="看空">看空</option>
-        <option value="震荡">震荡</option>
-      </select>
-    </div>
-
-    <button class="btn" @click="$emit('apply')" :disabled="loading">
-      <span>{{ loading ? '⏳' : '📊' }}</span>
-      {{ loading ? '请求中...' : '应用筛选' }}
-    </button>
-
-    <div class="status-badge">
-      <span>📡 参数</span>
-      <span>{{ paramsPreview }}</span>
-    </div>
-
-    <div v-if="error" class="error-message">⚠️ {{ error }}</div>
-  </aside>
-</template>
-
 <script setup>
-import { ref, computed } from 'vue'
+import { reactive, computed } from 'vue'
 
-const props = defineProps({
-  companies: { type: Array, default: () => [] },
-  varieties: { type: Array, default: () => ['螺纹钢', '沪铜', '豆粕', '原油', '黄金'] },
-  loading: Boolean,
-  error: String,
-  modelValue: {  // { variety, company, view }
-    type: Object,
-    required: true,
-  },
+const props = defineProps({ loading: { type: Boolean, default: false } })
+const emit = defineEmits(['apply'])
+
+const today = new Date()
+const fmt = (d) => d.toISOString().slice(0, 10)
+const daysAgo = (n) => {
+  const d = new Date(today)
+  d.setDate(d.getDate() - n)
+  return fmt(d)
+}
+
+const form = reactive({
+  product_id: 'RB',      // 默认品种
+  period_key: 'short',   // 默认周期
+  from_date: daysAgo(30),
+  to_date: fmt(today),
+  contract: '',
+  source: 'rule',
+  period_definition: '',
 })
 
-const emit = defineEmits(['update:modelValue', 'apply'])
+const canApply = computed(() => form.product_id && form.period_key && form.from_date && form.to_date)
 
-// 用 computed 双向绑定 modelValue
-const localVariety = computed({
-  get: () => props.modelValue.variety,
-  set: (v) => emit('update:modelValue', { ...props.modelValue, variety: v }),
-})
-const localCompany = computed({
-  get: () => props.modelValue.company,
-  set: (v) => emit('update:modelValue', { ...props.modelValue, company: v }),
-})
-const localView = computed({
-  get: () => props.modelValue.view,
-  set: (v) => emit('update:modelValue', { ...props.modelValue, view: v }),
-})
-
-const paramsPreview = computed(() => {
-  const p = {
-    variety: localVariety.value,
-    company: localCompany.value === 'all' ? undefined : localCompany.value,
-    view: localView.value === 'all' ? undefined : localView.value,
-  }
-  return JSON.stringify(p)
-})
-
-function emitChange() {
-  // 选择变化时可以不做任何事，等用户点"应用筛选"
+function apply() {
+  if (!canApply.value) return
+  const params = {}
+  Object.entries(form).forEach(([k, v]) => {
+    if (v !== '') params[k] = v
+  })
+  emit('apply', params)
 }
 </script>
 
+<template>
+  <aside class="filter-panel">
+    <h2>筛选条件</h2>
+    <label>品种 ID <input v-model.trim="form.product_id" placeholder="如 RB" /></label>
+    <label>周期 (period_key) <input v-model.trim="form.period_key" placeholder="如 short" /></label>
+    <label>合约 (可选) <input v-model.trim="form.contract" placeholder="如 RB2510" /></label>
+    <label>
+      来源
+      <select v-model="form.source">
+        <option value="rule">规则 (rule)</option>
+        <option value="llm">大模型 (llm)</option>
+      </select>
+    </label>
+    <label>开始日期 <input v-model="form.from_date" type="date" /></label>
+    <label>结束日期 <input v-model="form.to_date" type="date" /></label>
+    <button :disabled="!canApply || props.loading" @click="apply">
+      {{ props.loading ? '查询中…' : '查询' }}
+    </button>
+  </aside>
+</template>
+
 <style scoped>
-/* 把原 HTML 里 .filter-panel 相关样式搬过来即可 */
-/* ... */
+.filter-panel { width: 260px; flex-shrink: 0; padding: 16px; background: #fff; border-right: 1px solid #eee; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; }
+h2 { font-size: 16px; margin: 0 0 4px; }
+label { display: flex; flex-direction: column; font-size: 13px; color: #555; gap: 4px; }
+input, select { padding: 6px 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
+button { margin-top: 8px; padding: 10px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+button:disabled { background: #9ca3af; cursor: not-allowed; }
 </style>
