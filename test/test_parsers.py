@@ -397,6 +397,117 @@ def test_body_missing() -> None:
     assert result.issues[0].detail == "No readable report body"
 
 
+def test_empty_container_returns_body_missing() -> None:
+    """容器存在但抽不出正文时返回 body_missing，而不是抛异常。"""
+    source = '<html><body><div id="js_content"> <br/> </div></body></html>'
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+    assert result.blocks == []
+    assert "body_missing" in [issue.code for issue in result.issues]
+
+
+def _html_article(source: str, relative_path: str, article_id: int) -> RawArticle:
+    """构造指定相对路径的 HTML 原文。"""
+    return RawArticle(
+        article_id=article_id,
+        relative_path=relative_path,
+        content_hash=f"hash-{article_id}",
+        format="html",
+        content=source.encode("utf-8"),
+    )
+
+
+def test_attachment_relative_path() -> None:
+    """合法相对链接解析成 data/ 下的规范相对路径。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文</p>'
+        '<a href="./铜月报.PDF?download=1#page=2">下载报告</a>'
+        '<a href="/files/c.docx" download>文档</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 9))
+    assert [ref.relative_path for ref in result.attachment_refs] == [
+        "data1/20240301/铜月报.PDF",
+        "files/c.docx",
+    ]
+    assert result.issues == []
+
+
+def test_attachment_remote_rejected() -> None:
+    """远端链接保留引用但标记 attachment_remote，不给相对路径。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文</p>'
+        '<a href="https://example.com/e.png#preview">图片</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 10))
+    assert [ref.relative_path for ref in result.attachment_refs] == [None]
+    assert [issue.code for issue in result.issues] == ["attachment_remote"]
+
+
+def test_attachment_outside_root_rejected() -> None:
+    """跳出资料根的相对链接标记 attachment_outside_root。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文</p>'
+        '<a href="../../../x.pdf">越界</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 11))
+    assert [ref.relative_path for ref in result.attachment_refs] == [None]
+    assert [issue.code for issue in result.issues] == ["attachment_outside_root"]
+
+
+def test_section_span_lines_become_blocks() -> None:
+    """大越模板：section 内 span 用 <br> 分行时每行都要成为块。"""
+    source = (
+        '<html><body><div id="js_content">'
+        "<section><span>铁矿石：<br/>"
+        "1、基本面：本周港口库存继续积累；偏空<br/>"
+        "6、预期：预计本周矿价维持震荡运行。I2405：890-915区间逢高抛空，止损925。<br/>"
+        "</span></section>"
+        "</div></body></html>"
+    )
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+
+    texts = [block.text for block in result.blocks]
+    assert "铁矿石：" in texts
+    assert any("890-915" in text for text in texts)
+    assert all(block.heading_path == ["铁矿石："] for block in result.blocks[1:])
+
+def test_rowspan_zero_spans_group() -> None:
+    """rowspan=0 在所在行组内延伸，日内与短期仍能区分。"""
+    source = (
+        '<html><body><div id="js_content"><table>'
+        '<thead><tr><th rowspan="2">品种</th><th colspan="2">走势</th></tr>'
+        "<tr><th>日内</th><th>短期</th></tr></thead>"
+        "<tbody>"
+        '<tr><th rowspan="0">铜</th><td>震荡偏强</td><td>上涨</td></tr>'
+        "<tr><td>观望</td><td>回落</td></tr>"
+        "</tbody></table></div></body></html>"
+    )
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+
+    cells = {block.text: block.table for block in result.blocks if block.kind == "table_cell"}
+    assert cells["震荡偏强"]["headers"] == ["走势", "日内"]
+    assert cells["上涨"]["headers"] == ["走势", "短期"]
+    assert cells["震荡偏强"]["row_label"] == "铜"
+    assert result.issues == []
+
+
+def test_attachment_only_page_keeps_reference() -> None:
+    """只含附件链接的页面也要返回可查的附件引用与位置。"""
+    source = (
+        '<html><body><div id="js_content"><p> </p>'
+        '<a href="files/铜月报.PDF">下载报告</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 12))
+
+    assert [ref.href for ref in result.attachment_refs] == ["files/铜月报.PDF"]
+    assert result.attachment_refs[0].relative_path == "data1/20240301/files/铜月报.PDF"
+    assert result.attachment_refs[0].location["element_index"] >= 1
+
+
+
 def test_encoding_error_result() -> None:
     """编码失败返回 encoding_error 且不抛异常。"""
     content = b"<html><body>" + bytes([0x81]) + b"</body></html>"
