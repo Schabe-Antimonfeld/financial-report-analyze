@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>研报观点 · 数据管理台</title>
+  <link rel="icon" href="/admin/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/admin/static/admin.css">
+</head>
+<body>
+  <!-- 登录 -->
+  <section class="login-layer" id="login" hidden>
+    <form class="login-card" id="login-form" autocomplete="off">
+      <div class="brand-mark big">研</div>
+      <h1>数据管理台</h1>
+      <p class="muted">输入 <code>config.local.json</code> 中 <code>admin.token</code> 配置的管理令牌。</p>
+      <label class="field">
+        <span>管理令牌</span>
+        <input type="password" id="login-token" placeholder="管理令牌" autocomplete="current-password" required>
+      </label>
+      <p class="form-error" id="login-error" hidden></p>
+      <button type="submit" class="primary wide" id="login-submit">登录</button>
+      <p class="hint" id="login-hint">令牌只用于换取本站 HttpOnly 会话，不会写进页面源码。</p>
+    </form>
+  </section>
+
+  <!-- 主体 -->
+  <div class="shell" id="shell" hidden>
+    <aside class="sidebar">
+      <div class="brand">
+        <span class="brand-mark">研</span>
+        <div>
+          <strong>研报观点</strong>
+          <small>数据管理台</small>
+        </div>
+      </div>
+      <nav class="nav" id="nav">
+        <button class="nav-item active" data-view="overview"><span>概览</span><em id="nav-badge-overview" class="badge" hidden></em></button>
+        <button class="nav-item" data-view="ingest"><span>数据录入</span></button>
+        <button class="nav-item" data-view="clean"><span>数据清洗</span><em id="nav-badge-clean" class="badge" hidden></em></button>
+        <button class="nav-item" data-view="library"><span>原文库</span></button>
+        <button class="nav-item" data-view="audit"><span>操作日志</span></button>
+      </nav>
+      <div class="sidebar-foot">
+        <span class="dot" id="conn-dot"></span>
+        <span id="conn-text">尚未连接</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">概览</h1>
+          <p class="muted" id="page-sub">数据规模与待清洗数量</p>
+        </div>
+        <div class="topbar-actions">
+          <button class="ghost" id="btn-refresh">刷新</button>
+          <button class="ghost" id="btn-logout">退出登录</button>
+        </div>
+      </header>
+
+      <section class="view" id="view-overview">
+        <div class="stat-grid" id="stat-grid"></div>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>待处理数据</h2>
+            <span class="muted">点击进入对应清洗队列</span>
+          </div>
+          <div class="queue-grid" id="queue-grid"></div>
+        </div>
+        <div class="panel">
+          <h2>清洗流程</h2>
+          <ol class="flow">
+            <li><strong>录入</strong><span>上传原文，按内容指纹去重，同名可登记新版本。</span></li>
+            <li><strong>解析</strong><span>规则抽取观点与证据，失败的记录进入「解析失败」队列。</span></li>
+            <li><strong>复核</strong><span>修正机构、标题、发布日期与观点方向，标记已复核。</span></li>
+            <li><strong>回查</strong><span>按证据打开完整源文件，对照摘录与原文位置。</span></li>
+          </ol>
+        </div>
+      </section>
+
+      <section class="view" id="view-ingest" hidden>
+        <div class="grid-2">
+          <div class="panel">
+            <h2>上传原文</h2>
+            <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="选择或拖拽文件">
+              <input type="file" id="file-input" multiple accept=".pdf,.html,.htm,.png" hidden>
+              <p class="drop-title">点击选择或拖拽文件到这里</p>
+              <p class="muted" id="upload-hint">支持 PDF / HTML / PNG</p>
+            </div>
+            <ul class="file-list" id="file-list"></ul>
+            <div class="field-grid">
+              <label class="field">
+                <span>机构（可选）</span>
+                <input id="inp-institution" placeholder="例如 宝城期货" maxlength="128">
+              </label>
+              <label class="field">
+                <span>采集日期（可选）</span>
+                <input id="inp-collected" type="date">
+              </label>
+            </div>
+            <label class="field">
+              <span>指定相对路径（可选，同名再传会登记为新版本）</span>
+              <input id="inp-path" placeholder="data1/20240301/宝城期货_210703.PDF" maxlength="400">
+            </label>
+            <div class="row-end">
+              <button class="ghost" id="btn-clear-files">清空</button>
+              <button class="primary" id="btn-upload">上传并入库</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <h2>入库结果</h2>
+              <span class="muted" id="upload-summary"></span>
+            </div>
+            <div class="empty" id="upload-results">还没有上传记录</div>
+          </div>
+        </div>
+
+        <div class="panel" id="analysis-panel" hidden>
+          <div class="panel-head">
+            <h2 id="analysis-title">解析结果</h2>
+            <button class="ghost" id="btn-close-analysis">收起</button>
+          </div>
+          <div id="analysis-body"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-clean" hidden>
+        <div class="panel">
+          <div class="queue-tabs" id="queue-tabs"></div>
+          <div class="table-wrap" id="queue-table"></div>
+          <div class="pager" id="queue-pager"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-library" hidden>
+        <div class="panel">
+          <form class="toolbar" id="lib-form">
+            <label class="field inline">
+              <span>路径关键字</span>
+              <input id="lib-query" placeholder="20240301 或 宝城" maxlength="200">
+            </label>
+            <label class="field inline">
+              <span>格式</span>
+              <select id="lib-format">
+                <option value="">全部</option>
+                <option value="pdf">PDF</option>
+                <option value="html">HTML</option>
+                <option value="png">PNG</option>
+              </select>
+            </label>
+            <label class="check"><input type="checkbox" id="lib-issue"> 只看异常</label>
+            <button class="primary" type="submit">查询</button>
+          </form>
+          <div class="table-wrap" id="lib-table"></div>
+          <div class="pager" id="lib-pager"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-audit" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>最近改动</h2>
+            <span class="muted">每次清洗操作都会记录一条审计</span>
+          </div>
+          <div id="audit-notice" class="notice" hidden></div>
+          <div class="table-wrap" id="audit-table"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 报告抽屉 -->
+  <div class="drawer-backdrop" id="drawer-backdrop" hidden></div>
+  <aside class="drawer" id="drawer" hidden aria-label="报告详情">
+    <header class="drawer-head">
+      <div class="drawer-title-wrap">
+        <h2 id="drawer-title">报告详情</h2>
+        <p class="muted" id="drawer-sub"></p>
+      </div>
+      <button class="icon-btn" id="drawer-close" aria-label="关闭">✕</button>
+    </header>
+    <div class="drawer-body" id="drawer-body"></div>
+  </aside>
+
+  <!-- 源文件查看器 -->
+  <div class="modal" id="viewer" hidden>
+    <div class="modal-card">
+      <header class="modal-head">
+        <div class="modal-title-wrap">
+          <h3 id="viewer-title">完整源文件</h3>
+          <p class="muted" id="viewer-sub"></p>
+        </div>
+        <div class="modal-actions">
+          <button class="ghost" id="viewer-toggle" hidden>渲染视图</button>
+          <a class="button" id="viewer-download" href="#" download>下载原始文件</a>
+          <button class="icon-btn" id="viewer-close" aria-label="关闭">✕</button>
+        </div>
+      </header>
+      <div class="modal-body">
+        <div class="viewer-stage" id="viewer-stage"></div>
+        <aside class="viewer-side" id="viewer-side"></aside>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+  <script src="/admin/static/admin.js"></script>
+</body>
+</html>

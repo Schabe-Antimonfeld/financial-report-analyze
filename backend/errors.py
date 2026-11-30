@@ -95,6 +95,18 @@ class QueryLimitError(BackendError):
     """A query exceeds the configured date, row, or file size limit."""
 
 
+class AdminValidationError(BackendError):
+    """管理端提交的数据不合法（枚举非法、路径越界、字段超长等）。"""
+
+    code = "invalid_request"
+
+
+class AdminConflictError(BackendError):
+    """管理端改动与已有数据冲突，例如观点业务键重复。"""
+
+    code = "conflict"
+
+
 # 流水线状态与原因码，供 CLI、日志和 save_opinions 共用。
 STATUS_INSERTED = "inserted"
 STATUS_UPDATED = "updated"
