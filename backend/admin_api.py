@@ -31,7 +31,7 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from backend import admin_store
+from backend import admin_dataset, admin_store
 from backend.admin_sessions import AdminSessionStore, LoginLimiter, constant_time_equals
 from backend.config import Settings, get_settings
 from backend.errors import AdminValidationError, QueryLimitError
@@ -98,6 +98,31 @@ class OpinionPatch(BaseModel):
     period_definition: str | None = Field(default=None, max_length=128)
     outlook_text: str | None = Field(default=None, max_length=5000)
     contract_key: str | None = Field(default=None, max_length=24)
+
+
+class DatasetImportRequest(BaseModel):
+    """资料目录批量导入请求。
+
+    ``paths`` 与 ``status`` 二选一：给定路径就是「导入选中」，给状态就是「同步
+    待导入/已变更」。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    paths: list[str] | None = Field(default=None, max_length=admin_dataset.MAX_BATCH)
+    status: Literal["missing", "changed"] | None = None
+    dry_run: bool = False
+    limit: int = Field(default=admin_dataset.MAX_BATCH, ge=1, le=admin_dataset.MAX_BATCH)
+
+
+class DatasetDeleteRequest(BaseModel):
+    """资料目录删除请求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    paths: list[str] = Field(min_length=1, max_length=admin_dataset.MAX_BATCH)
+    delete_db: bool = True
+    delete_file: bool = True
 
 
 def _is_https(request: Request) -> bool:
@@ -442,9 +467,14 @@ def create_admin_router(settings: Settings | None = None) -> APIRouter:
         relative_path: Annotated[str | None, Form()] = None,
         institution: Annotated[str | None, Form()] = None,
         collected_on: Annotated[datetime.date | None, Form()] = None,
+        write_to_disk: Annotated[bool, Form()] = False,
         admin: str = Depends(require_admin),
     ) -> dict[str, Any]:
         """上传并登记原文。
+
+        ``write_to_disk=true`` 时先把文件写进资料目录（``data_root``），再登记入库，
+        这样新上传的原文也会出现在「资料目录」里，成为动态数据集的一部分。入库失败
+        会回滚刚写入的文件。
 
         单个文件失败不影响同批其他文件；返回逐条结果，``status`` 为
         ``inserted``／``skipped``／``updated``／``failed``。
@@ -474,18 +504,41 @@ def create_admin_router(settings: Settings | None = None) -> APIRouter:
         items: list[dict[str, Any]] = []
         for upload in files:
             name = upload.filename or "upload"
+            written_path: str | None = None
+
+            async def rollback() -> None:
+                if written_path is not None:
+                    await run_in_threadpool(
+                        admin_dataset.remove_file, written_path, settings=active_settings
+                    )
+
             try:
                 content = await _read_upload(upload, active_settings.admin.max_upload_bytes)
+                target_path = relative_path
+                if write_to_disk:
+                    target_path = relative_path or admin_store.upload_relative_path(
+                        filename=name, content=content, collected_on=collected_on
+                    )
+                    written = await run_in_threadpool(
+                        admin_dataset.write_file,
+                        target_path,
+                        content,
+                        settings=active_settings,
+                    )
+                    target_path = written["relative_path"]
+                    written_path = target_path
                 item = await run_in_threadpool(
                     admin_store.ingest_upload,
                     filename=name,
                     content=content,
-                    relative_path=relative_path,
+                    relative_path=target_path,
                     institution=institution,
                     collected_on=collected_on,
                     settings=active_settings,
                 )
+                item["written_to_disk"] = written_path is not None
             except QueryLimitError as error:
+                await rollback()
                 items.append(
                     {
                         "filename": name,
@@ -495,6 +548,7 @@ def create_admin_router(settings: Settings | None = None) -> APIRouter:
                     }
                 )
             except AdminValidationError as error:
+                await rollback()
                 items.append(
                     {
                         "filename": name,
@@ -504,6 +558,7 @@ def create_admin_router(settings: Settings | None = None) -> APIRouter:
                     }
                 )
             except Exception as error:  # noqa: BLE001 - 单篇失败继续下一篇
+                await rollback()
                 LOGGER.warning("上传入库失败：%s", name, exc_info=error)
                 items.append(
                     {
@@ -703,6 +758,120 @@ def create_admin_router(settings: Settings | None = None) -> APIRouter:
     ) -> dict[str, Any]:
         """列出最近的管理员改动。"""
         return admin_store.list_audit(limit=limit, settings=active_settings)
+
+    @router.get("/dataset")
+    def get_dataset(_admin: str = Depends(require_admin)) -> dict[str, Any]:
+        """资料目录概览：根目录、对账计数与格式分布。"""
+        data = admin_dataset.scan(page=1, page_size=1, settings=active_settings)
+        data.pop("items", None)
+        data["max_batch"] = admin_dataset.MAX_BATCH
+        return data
+
+    @router.get("/dataset/files")
+    def list_dataset_files(
+        query: Annotated[str | None, Query(max_length=200)] = None,
+        file_format: Annotated[str | None, Query(max_length=16)] = None,
+        status: Annotated[str | None, Query(max_length=16)] = None,
+        page: Annotated[int | None, Query(ge=1)] = None,
+        page_size: Annotated[int | None, Query(ge=1)] = None,
+        _admin: str = Depends(require_admin),
+    ) -> dict[str, Any]:
+        """分页列出资料目录并标注与库内的对账状态。"""
+        return admin_dataset.scan(
+            query=query,
+            file_format=file_format,
+            status=status,
+            page=page,
+            page_size=page_size,
+            settings=active_settings,
+        )
+
+    @router.post("/dataset/import")
+    def import_dataset(
+        payload: DatasetImportRequest, admin: str = Depends(require_admin)
+    ) -> dict[str, Any]:
+        """把磁盘文件导入库：按路径，或按「待导入／已变更」批量同步。"""
+        if payload.paths:
+            result = admin_dataset.import_paths(
+                payload.paths, dry_run=payload.dry_run, settings=active_settings
+            )
+        elif payload.status is not None:
+            if payload.dry_run:
+                preview = admin_dataset.scan(
+                    status=payload.status,
+                    page_size=payload.limit,
+                    settings=active_settings,
+                )
+                result = admin_dataset.import_paths(
+                    [item["relative_path"] for item in preview["items"]],
+                    dry_run=True,
+                    settings=active_settings,
+                )
+                result["remaining"] = max(0, preview["total"] - len(preview["items"]))
+            else:
+                result = admin_dataset.import_by_status(
+                    payload.status, limit=payload.limit, settings=active_settings
+                )
+        else:
+            raise AdminValidationError("请提供 paths 或 status")
+        if not payload.dry_run:
+            admin_store.record_audit(
+                action="dataset_import",
+                target_kind="article",
+                target_id=None,
+                reviewer=admin,
+                after={
+                    "imported": result.get("imported"),
+                    "skipped": result.get("skipped"),
+                    "failed": result.get("failed"),
+                    "status_filter": result.get("status_filter"),
+                },
+                settings=active_settings,
+            )
+        return result
+
+    @router.post("/dataset/delete")
+    def delete_dataset(
+        payload: DatasetDeleteRequest, admin: str = Depends(require_admin)
+    ) -> dict[str, Any]:
+        """删除资料目录中的文件，可选同时删除库内副本。"""
+        result = admin_dataset.delete_entries(
+            payload.paths,
+            delete_db=payload.delete_db,
+            delete_file=payload.delete_file,
+            settings=active_settings,
+        )
+        admin_store.record_audit(
+            action="dataset_delete",
+            target_kind="article",
+            target_id=None,
+            reviewer=admin,
+            after={
+                "deleted": result.get("deleted"),
+                "referenced": result.get("referenced"),
+                "failed": result.get("failed"),
+                "delete_db": payload.delete_db,
+                "delete_file": payload.delete_file,
+            },
+            settings=active_settings,
+        )
+        return result
+
+    @router.get("/dataset/file")
+    def get_dataset_file(
+        path: Annotated[str, Query(min_length=1, max_length=400)],
+        mode: FileMode = "inline",
+        render: bool = False,
+        _admin: str = Depends(require_admin),
+    ) -> Response:
+        """预览资料目录中尚未入库的文件。"""
+        payload = admin_dataset.read_disk_file(path, settings=active_settings)
+        if payload is None:
+            raise HTTPException(
+                status_code=404,
+                detail={"error": "file_not_found", "detail": "磁盘上找不到该文件"},
+            )
+        return _file_response(payload, mode=mode, render=render)
 
     return router
 

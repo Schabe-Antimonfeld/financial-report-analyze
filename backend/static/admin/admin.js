@@ -19,6 +19,9 @@
     queueData: null,
     libPage: 1,
     libData: null,
+    datasetPage: 1,
+    datasetData: null,
+    datasetSelected: new Set(),
     report: null,
     viewer: null,
   };
@@ -26,9 +29,17 @@
   const VIEW_META = {
     overview: { title: "概览", sub: "数据规模与待清洗数量" },
     ingest: { title: "数据录入", sub: "上传原文、登记版本并触发解析" },
+    dataset: { title: "资料目录", sub: "直接管理 data 目录：扫描、导入、删除与库内对账" },
     clean: { title: "数据清洗", sub: "按口径复核元数据、观点与证据" },
     library: { title: "原文库", sub: "查看任意原文的完整文件并重新解析" },
     audit: { title: "操作日志", sub: "最近的管理端改动记录" },
+  };
+
+  const DATASET_STATUS = {
+    synced: ["已同步", "ok"],
+    missing: ["待导入", "warn"],
+    changed: ["内容已变", "accent"],
+    db_only: ["库内残留", "danger"],
   };
 
   const DIRECTION_BADGE = {
@@ -353,6 +364,7 @@
       if (institution) form.append("institution", institution);
       if (collected) form.append("collected_on", collected);
       if (relative) form.append("relative_path", relative);
+      form.append("write_to_disk", $("#inp-write-disk").checked ? "true" : "false");
       const result = await api("/admin/articles", { method: "POST", body: form });
       renderUploadResults(result);
       state.files = [];
@@ -925,7 +937,10 @@
     viewer.hidden = false;
     $("#viewer-title").textContent = state.viewer.title;
     $("#viewer-sub").textContent = state.viewer.subtitle || "";
-    $("#viewer-download").href = viewerUrl(state.viewer.kind, state.viewer.id, { mode: "download" });
+    const downloadUrl =
+      state.viewer.downloadUrl ||
+      viewerUrl(state.viewer.kind, state.viewer.id, { mode: "download" });
+    $("#viewer-download").href = downloadUrl;
     $("#viewer-download").setAttribute("download", "");
     const toggle = $("#viewer-toggle");
     toggle.hidden = state.viewer.format !== "html";
@@ -938,14 +953,16 @@
     const viewer = state.viewer;
     const stage = $("#viewer-stage");
     if (!viewer) return;
-    const params = { mode: "inline" };
-    if (viewer.format === "html" && viewer.render) params.render = "1";
-    const url = viewerUrl(viewer.kind, viewer.id, params);
+    let url =
+      viewer.inlineUrl || viewerUrl(viewer.kind, viewer.id, { mode: "inline" });
+    if (viewer.format === "html" && viewer.render) {
+      url += (url.includes("?") ? "&" : "?") + "render=1";
+    }
     if (viewer.format === "png" && !viewer.render) {
-      stage.innerHTML = `<img src="${url}" alt="原文图片">`;
+      stage.innerHTML = `<img src="${esc(url)}" alt="原文图片">`;
       return;
     }
-    stage.innerHTML = `<iframe src="${url}" title="源文件" referrerpolicy="no-referrer"></iframe>`;
+    stage.innerHTML = `<iframe src="${esc(url)}" title="源文件" referrerpolicy="no-referrer"></iframe>`;
   }
 
   function renderViewerSide() {
@@ -989,6 +1006,219 @@
     $("#viewer").hidden = true;
     $("#viewer-stage").innerHTML = "";
     state.viewer = null;
+  }
+
+  // ------------------------------------------------------------------ 资料目录
+
+  async function loadDataset(page) {
+    state.datasetPage = page || 1;
+    const params = new URLSearchParams({ page: String(state.datasetPage), page_size: "50" });
+    const query = $("#dataset-query").value.trim();
+    const format = $("#dataset-format").value;
+    const status = $("#dataset-status").value;
+    if (query) params.set("query", query);
+    if (format) params.set("file_format", format);
+    if (status) params.set("status", status);
+    const data = await guard(() => api(`/admin/dataset/files?${params.toString()}`));
+    if (!data) return;
+    state.datasetData = data;
+    $("#dataset-root").textContent = data.root_exists
+      ? data.root
+      : data.root + "（目录不存在，上传时会自动创建）";
+    renderDatasetStats(data);
+    renderDatasetTable(data);
+    renderPager("#dataset-pager", data, "dataset-page");
+    renderDatasetSelection();
+  }
+
+  function renderDatasetStats(data) {
+    const counts = data.counts || {};
+    const chips = [
+      ["磁盘文件", number(data.disk_total), ""],
+      ["已同步", number(counts.synced), "ok"],
+      ["待导入", number(counts.missing), "warn"],
+      ["内容已变", number(counts.changed), "accent"],
+      ["库内残留", number(counts.db_only), "danger"],
+      ["磁盘总大小", bytes(data.disk_bytes), ""],
+    ];
+    $("#dataset-stats").innerHTML = chips
+      .map(
+        ([label, value, tone]) =>
+          `<span class="chip ${tone}">${esc(label)}<b>${esc(value)}</b></span>`
+      )
+      .join("");
+  }
+
+  function renderDatasetTable(data) {
+    const wrap = $("#dataset-table");
+    if (!data.items.length) {
+      wrap.innerHTML = `<div class="table-empty">目录里没有匹配的文件（先在 data 目录放入原文，或调整筛选）</div>`;
+      return;
+    }
+    wrap.innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            <th class="select-cell"><input type="checkbox" id="dataset-select-all" aria-label="全选本页"></th>
+            <th>相对路径</th><th>格式</th><th>大小</th><th>修改时间</th><th>状态</th><th>操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${data.items
+            .map((item) => {
+              const [label, tone] = DATASET_STATUS[item.status] || [item.status, "muted"];
+              const path = item.relative_path;
+              const actions = [];
+              if (item.status === "missing" || item.status === "changed") {
+                actions.push(
+                  `<button class="tiny primary" data-action="dataset-import-one" data-path="${esc(path)}">${
+                    item.status === "missing" ? "导入" : "更新"
+                  }</button>`
+                );
+              } else if (item.status === "synced") {
+                actions.push(
+                  `<button class="tiny ghost" data-action="dataset-import-one" data-path="${esc(
+                    path
+                  )}">重新导入</button>`
+                );
+              }
+              if (item.on_disk) {
+                actions.push(
+                  `<button class="tiny ghost" data-action="dataset-view" data-path="${esc(path)}">查看</button>`
+                );
+              }
+              if (item.in_db) {
+                actions.push(
+                  `<button class="tiny ghost" data-action="view-article" data-id="${esc(
+                    item.article_id
+                  )}">库内</button>`
+                );
+              }
+              actions.push(
+                `<button class="tiny danger" data-action="dataset-delete-one" data-path="${esc(
+                  path
+                )}">删除</button>`
+              );
+              return `<tr>
+                <td class="select-cell"><input type="checkbox" class="dataset-check" data-path="${esc(
+                  path
+                )}" aria-label="选择"></td>
+                <td class="mono dataset-path">${esc(path)}</td>
+                <td>${esc(item.file_format || "—")}</td>
+                <td class="num">${item.on_disk ? bytes(item.disk_size) : "—"}</td>
+                <td class="nowrap">${esc(item.modified_at || "—")}</td>
+                <td>${tag(label, tone)}${
+                  item.status === "changed"
+                    ? `<div class="inline-note">${bytes(item.db_size)} → ${bytes(item.disk_size)}</div>`
+                    : ""
+                }${item.report_count ? `<div class="inline-note">${item.report_count} 份报告</div>` : ""}</td>
+                <td><div class="form-row">${actions.join("")}</div></td>
+              </tr>`;
+            })
+            .join("")}
+        </tbody>
+      </table>`;
+  }
+
+  function renderDatasetSelection() {
+    const selected = state.datasetSelected;
+    const count = selected.size;
+    $("#dataset-batch").hidden = count === 0;
+    $("#dataset-selected").textContent = `已选 ${count} 个`;
+    $$("#dataset-table .dataset-check").forEach((box) => {
+      box.checked = selected.has(box.dataset.path);
+    });
+    const all = $("#dataset-select-all");
+    if (all) {
+      const boxes = $$("#dataset-table .dataset-check");
+      all.checked = boxes.length > 0 && boxes.every((box) => box.checked);
+    }
+  }
+
+  async function importDatasetPaths(paths, dryRun) {
+    if (!paths.length) {
+      toast("请先选择要导入的文件", "error");
+      return;
+    }
+    const result = await guard(() =>
+      api("/admin/dataset/import", { method: "POST", body: { paths, dry_run: !!dryRun } })
+    );
+    if (!result) return;
+    if (dryRun) {
+      toast(`将导入 ${result.imported} 个文件`, "ok");
+      return;
+    }
+    state.datasetSelected.clear();
+    toast(
+      `导入完成：写入 ${result.imported}，跳过 ${result.skipped}，失败 ${result.failed}`,
+      result.failed ? "error" : "ok"
+    );
+    await loadDataset(state.datasetPage);
+    await loadOverview();
+  }
+
+  async function syncDataset(status) {
+    let total = 0;
+    let emptyRounds = 0;
+    for (let round = 0; round < 60; round += 1) {
+      const result = await guard(() =>
+        api("/admin/dataset/import", { method: "POST", body: { status, limit: 200 } })
+      );
+      if (!result) return;
+      total += result.imported || 0;
+      if (!result.remaining) break;
+      if (!result.imported) {
+        emptyRounds += 1;
+        if (emptyRounds >= 2) break;
+      }
+      toast(`同步中：已完成 ${total} 个，剩余 ${result.remaining} 个…`);
+    }
+    toast(`同步完成：处理 ${total} 个文件`, "ok");
+    await loadDataset(state.datasetPage);
+    await loadOverview();
+  }
+
+  async function deleteDatasetPaths(paths) {
+    if (!paths.length) {
+      toast("请先选择要删除的文件", "error");
+      return;
+    }
+    const deleteDb = $("#dataset-del-db").checked;
+    const message = deleteDb
+      ? `删除选中的 ${paths.length} 个文件？会同时删除库内副本，被报告引用的会自动跳过。`
+      : `只删除磁盘上的 ${paths.length} 个文件？库内副本保留。`;
+    if (!window.confirm(message)) return;
+    const result = await guard(() =>
+      api("/admin/dataset/delete", {
+        method: "POST",
+        body: { paths, delete_db: deleteDb, delete_file: true },
+      })
+    );
+    if (!result) return;
+    state.datasetSelected.clear();
+    toast(
+      `删除完成：成功 ${result.deleted}，被引用跳过 ${result.referenced}，失败 ${result.failed}`,
+      result.failed || result.referenced ? "error" : "ok"
+    );
+    await loadDataset(state.datasetPage);
+    await loadOverview();
+  }
+
+  function openDatasetViewer(path) {
+    const name = String(path).split("/").pop() || path;
+    const suffix = (name.split(".").pop() || "").toLowerCase();
+    const format = suffix === "htm" ? "html" : suffix;
+    const base = `/admin/dataset/file?path=${encodeURIComponent(path)}`;
+    openViewer({
+      kind: "dataset",
+      id: 0,
+      title: name,
+      subtitle: path + " · 磁盘文件（" + (format || "未知") + "）",
+      format,
+      quote: "",
+      inlineUrl: base + "&mode=inline",
+      downloadUrl: base + "&mode=download",
+    });
   }
 
   // ------------------------------------------------------------------ 原文库
@@ -1120,6 +1350,7 @@
       history.replaceState(null, "", "#" + view);
     }
     if (view === "overview") await guard(loadOverview);
+    if (view === "dataset") await guard(() => loadDataset(1));
     if (view === "clean") await loadQueue(state.queueKind, 1);
     if (view === "library") await guard(() => loadLibrary(1));
     if (view === "audit") await guard(loadAudit);
@@ -1218,6 +1449,50 @@
       loadLibrary(1);
     });
 
+    $("#dataset-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      loadDataset(1);
+    });
+    $("#dataset-refresh").addEventListener("click", () => loadDataset(state.datasetPage));
+    $("#dataset-pager").addEventListener("click", (event) => {
+      const button = event.target.closest('[data-action="dataset-page"]');
+      if (button && !button.disabled) loadDataset(Number(button.dataset.page));
+    });
+    $("#dataset-table").addEventListener("change", (event) => {
+      const target = event.target;
+      if (target.id === "dataset-select-all") {
+        const boxes = $$("#dataset-table .dataset-check");
+        if (target.checked) {
+          boxes.forEach((box) => state.datasetSelected.add(box.dataset.path));
+        } else {
+          boxes.forEach((box) => state.datasetSelected.delete(box.dataset.path));
+        }
+        renderDatasetSelection();
+        return;
+      }
+      if (target.classList.contains("dataset-check")) {
+        if (target.checked) state.datasetSelected.add(target.dataset.path);
+        else state.datasetSelected.delete(target.dataset.path);
+        renderDatasetSelection();
+      }
+    });
+    $("#dataset-clear").addEventListener("click", () => {
+      state.datasetSelected.clear();
+      renderDatasetSelection();
+    });
+    $("#dataset-import").addEventListener("click", () =>
+      guard(() => importDatasetPaths([...state.datasetSelected], false))
+    );
+    $("#dataset-sync").addEventListener("click", () =>
+      guard(async () => {
+        await syncDataset("missing");
+        await syncDataset("changed");
+      })
+    );
+    $("#dataset-delete").addEventListener("click", () =>
+      guard(() => deleteDatasetPaths([...state.datasetSelected]))
+    );
+
     $("#drawer-close").addEventListener("click", closeDrawer);
     $("#drawer-backdrop").addEventListener("click", closeDrawer);
     $("#viewer-close").addEventListener("click", closeViewer);
@@ -1263,6 +1538,12 @@
         guard(() => deleteOpinion(id, button.dataset.report));
       } else if (action === "delete-article") {
         guard(() => deleteArticle(id));
+      } else if (action === "dataset-import-one") {
+        guard(() => importDatasetPaths([button.dataset.path], false));
+      } else if (action === "dataset-delete-one") {
+        guard(() => deleteDatasetPaths([button.dataset.path]));
+      } else if (action === "dataset-view") {
+        openDatasetViewer(button.dataset.path);
       } else if (action === "copy-quote") {
         copyText(button.dataset.quote || "");
       }

@@ -372,8 +372,7 @@ td .quote { display: block; max-width: 460px; color: var(--ink-soft); }
 .badge-tag.accent { background: var(--accent-soft); color: var(--accent-dark); }
 .badge-tag.muted { background: #f1f4fa; color: var(--muted); }
 
-.queue-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.queue-tab {
+.queue-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }.queue-tab {
   background: #f5f8ff;
   color: var(--ink-soft);
   border: 1px solid var(--line);
@@ -394,6 +393,41 @@ td .quote { display: block; max-width: 460px; color: var(--ink-soft); }
   font-size: 13px;
   margin-bottom: 12px;
 }
+
+/* ---------- 资料目录 ---------- */
+.stat-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #f5f8ff;
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+.chip b { font-size: 15px; font-weight: 680; }
+.chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+.chip.warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.chip.accent { background: var(--accent-soft); color: var(--accent-dark); border-color: transparent; }
+.chip.danger { background: var(--danger-soft); color: var(--danger); border-color: transparent; }
+.batch-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  margin-bottom: 12px;
+  background: var(--accent-soft);
+  border: 1px solid #cbdaff;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.batch-bar > span { font-weight: 600; color: var(--accent-dark); margin-right: 2px; }
+td.select-cell, th.select-cell { width: 34px; padding-right: 0; }
+td.select-cell input, th.select-cell input { width: 15px; height: 15px; cursor: pointer; }
+.dataset-path { word-break: break-all; }
 
 /* ---------- 抽屉 ---------- */
 .drawer-backdrop {

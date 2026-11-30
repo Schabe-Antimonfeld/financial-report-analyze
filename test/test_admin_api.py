@@ -633,5 +633,220 @@ class AdminAuditTest(AsgiCase):
         self.assertFalse(self.json_body(body)["table_ready"])
 
 
+class AdminDatasetApiTest(AsgiCase):
+    def setUp(self):
+        self.app = create_app(admin_settings())
+        self.auth = {"authorization": f"Bearer {ADMIN_TOKEN}"}
+
+    async def test_dataset_routes_require_admin(self):
+        """资料目录接口也要管理令牌。"""
+        for path in ("/admin/dataset", "/admin/dataset/files", "/admin/dataset/file?path=a.pdf"):
+            with self.subTest(path=path):
+                status, _, _, _ = await self.request(self.app, path.split("?")[0])
+                self.assertEqual(status, 401)
+
+    async def test_dataset_summary_and_files(self):
+        """概览返回计数，列表透传筛选参数。"""
+        summary = {
+            "root": "/data",
+            "root_exists": True,
+            "counts": {"synced": 1, "missing": 2, "changed": 0, "db_only": 0},
+            "disk_total": 3,
+        }
+        with patch("backend.admin_dataset.scan", return_value=dict(summary)) as scan:
+            status, _, _, body = await self.request(
+                self.app, "/admin/dataset", headers=self.auth
+            )
+        self.assertEqual(status, 200)
+        data = self.json_body(body)
+        self.assertEqual(data["counts"]["missing"], 2)
+        self.assertEqual(data["max_batch"], 200)
+        scan.assert_called_once()
+
+        page = dict(summary, items=[], total=0, page=2, page_size=10, pages=0)
+        with patch("backend.admin_dataset.scan", return_value=page) as scan:
+            status, _, _, _ = await self.request(
+                self.app,
+                "/admin/dataset/files",
+                headers=self.auth,
+                query=b"query=20240301&file_format=pdf&status=missing&page=2&page_size=10",
+            )
+        self.assertEqual(status, 200)
+        kwargs = scan.call_args.kwargs
+        self.assertEqual(
+            (kwargs["query"], kwargs["file_format"], kwargs["status"], kwargs["page"]),
+            ("20240301", "pdf", "missing", 2),
+        )
+
+    async def test_dataset_import_by_paths_and_status(self):
+        """按路径或按状态导入，空请求返回 422。"""
+        status, _, _, body = await self.request(
+            self.app,
+            "/admin/dataset/import",
+            method="POST",
+            body=b"{}",
+            headers={**self.auth, "content-type": "application/json"},
+        )
+        self.assertEqual(status, 422)
+        self.assertEqual(self.json_body(body)["error"], "invalid_request")
+
+        with patch(
+            "backend.admin_dataset.import_paths",
+            return_value={"items": [], "imported": 2, "skipped": 0, "failed": 0},
+        ) as import_paths, patch("backend.admin_store.record_audit"):
+            status, _, _, body = await self.request(
+                self.app,
+                "/admin/dataset/import",
+                method="POST",
+                body=json.dumps({"paths": ["data1/a.pdf", "data1/b.pdf"]}).encode(),
+                headers={**self.auth, "content-type": "application/json"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.json_body(body)["imported"], 2)
+        self.assertEqual(import_paths.call_args.args[0], ["data1/a.pdf", "data1/b.pdf"])
+
+        with patch(
+            "backend.admin_dataset.import_by_status",
+            return_value={"items": [], "imported": 5, "remaining": 10},
+        ) as by_status, patch("backend.admin_store.record_audit"):
+            status, _, _, body = await self.request(
+                self.app,
+                "/admin/dataset/import",
+                method="POST",
+                body=json.dumps({"status": "missing", "limit": 200}).encode(),
+                headers={**self.auth, "content-type": "application/json"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.json_body(body)["remaining"], 10)
+        self.assertEqual(by_status.call_args.args[0], "missing")
+
+    async def test_dataset_import_dry_run_by_status(self):
+        """按状态预览时走 scan + 预览导入，不写库。"""
+        preview = {
+            "root": "/data",
+            "root_exists": True,
+            "counts": {"synced": 0, "missing": 2, "changed": 0, "db_only": 0},
+            "disk_total": 2,
+            "items": [{"relative_path": "a.pdf"}, {"relative_path": "b.pdf"}],
+            "total": 5,
+            "page": 1,
+            "page_size": 200,
+            "pages": 1,
+        }
+        with patch("backend.admin_dataset.scan", return_value=dict(preview)), patch(
+            "backend.admin_dataset.import_paths",
+            return_value={"items": [], "imported": 2},
+        ) as import_paths:
+            status, _, _, body = await self.request(
+                self.app,
+                "/admin/dataset/import",
+                method="POST",
+                body=json.dumps({"status": "missing", "dry_run": True}).encode(),
+                headers={**self.auth, "content-type": "application/json"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.json_body(body)["remaining"], 3)
+        self.assertTrue(import_paths.call_args.kwargs["dry_run"])
+
+    async def test_dataset_delete(self):
+        """删除接口透传两个开关。"""
+        with patch(
+            "backend.admin_dataset.delete_entries",
+            return_value={"items": [], "deleted": 1, "referenced": 0, "failed": 0},
+        ) as delete, patch("backend.admin_store.record_audit"):
+            status, _, _, body = await self.request(
+                self.app,
+                "/admin/dataset/delete",
+                method="POST",
+                body=json.dumps(
+                    {"paths": ["data1/a.pdf"], "delete_db": False, "delete_file": True}
+                ).encode(),
+                headers={**self.auth, "content-type": "application/json"},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.json_body(body)["deleted"], 1)
+        self.assertFalse(delete.call_args.kwargs["delete_db"])
+        self.assertTrue(delete.call_args.kwargs["delete_file"])
+
+    async def test_dataset_file_preview(self):
+        """磁盘文件预览：HTML 按纯文本返回，不存在 404。"""
+        payload = {
+            "content": b"<html>disk</html>",
+            "filename": "a.html",
+            "relative_path": "data1/a.html",
+            "byte_size": 17,
+            "format": "html",
+            "media_type": "text/html",
+            "content_hash": "a" * 64,
+            "modified_at": "2024-03-01 10:00:00",
+        }
+        with patch("backend.admin_dataset.read_disk_file", return_value=payload):
+            status, headers, _, body = await self.request(
+                self.app,
+                "/admin/dataset/file",
+                headers=self.auth,
+                query=b"path=data1/a.html",
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(body, b"<html>disk</html>")
+        self.assertIn("text/plain", headers["content-type"])
+
+        with patch("backend.admin_dataset.read_disk_file", return_value=None):
+            status, _, _, body = await self.request(
+                self.app,
+                "/admin/dataset/file",
+                headers=self.auth,
+                query=b"path=data1/missing.pdf",
+            )
+        self.assertEqual(status, 404)
+
+    async def test_upload_can_write_to_dataset(self):
+        """上传勾选写盘时先落盘再入库，入库失败回滚文件。"""
+        body, content_type = multipart_body(
+            [("files", "new.html", b"<html>new</html>")],
+            {"write_to_disk": "true"},
+        )
+        written = {"relative_path": "uploads/20240301/new-abc.html", "byte_size": 15}
+        ingest = {
+            "article_id": 42,
+            "status": "inserted",
+            "relative_path": written["relative_path"],
+            "content_hash": "b" * 64,
+            "format": "html",
+            "byte_size": 15,
+        }
+        with patch("backend.admin_dataset.write_file", return_value=written) as write, patch(
+            "backend.admin_store.ingest_upload", return_value=dict(ingest)
+        ) as store, patch("backend.admin_store.record_audit"):
+            status, _, _, payload = await self.request(
+                self.app,
+                "/admin/articles",
+                method="POST",
+                body=body,
+                headers={**self.auth, "content-type": content_type},
+            )
+        self.assertEqual(status, 200)
+        self.assertTrue(self.json_body(payload)["items"][0]["written_to_disk"])
+        self.assertTrue(str(write.call_args.args[0]).startswith("uploads/"))
+        self.assertEqual(store.call_args.kwargs["relative_path"], written["relative_path"])
+
+        with patch("backend.admin_dataset.write_file", return_value=written), patch(
+            "backend.admin_store.ingest_upload",
+            side_effect=AdminValidationError("入库失败"),
+        ), patch("backend.admin_dataset.remove_file") as remove, patch(
+            "backend.admin_store.record_audit"
+        ):
+            status, _, _, payload = await self.request(
+                self.app,
+                "/admin/articles",
+                method="POST",
+                body=body,
+                headers={**self.auth, "content-type": content_type},
+            )
+        self.assertEqual(status, 200)
+        self.assertEqual(self.json_body(payload)["failed"], 1)
+        remove.assert_called_once()
+
+
 if __name__ == "__main__":
     unittest.main()

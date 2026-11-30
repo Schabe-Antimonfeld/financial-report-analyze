@@ -1,7 +1,8 @@
 # 阶段 07 · 管理员页面：数据录入与清洗
 
 管理页面用于在数据进入图表之前做人工把关：上传原文、触发解析、修正报告元数据与
-观点方向、按证据回查**完整源文件**。页面由 FastAPI 直接托管，不依赖 5 号的 Vue
+观点方向、按证据回查**完整源文件**；还能直接管理 `data/` 目录（扫描对账、导入、
+删除），把静态语料变成动态数据源。页面由 FastAPI 直接托管，不依赖 5 号的 Vue
 工程，也不需要 Node 或打包步骤。
 
 ![概览](images/admin-overview.png)
@@ -12,8 +13,9 @@
 
 ```text
 backend/
-  admin_api.py      管理端路由：登录、录入、清洗、完整源文件、审计
+  admin_api.py      管理端路由：登录、录入、清洗、资料目录、完整源文件、审计
   admin_store.py    录入与清洗的读写层：路径校验、上传入库、队列、修正、证据文件
+  admin_dataset.py  资料目录：扫描对账、导入、删除、原子写盘
   admin_sessions.py 内存会话与登录限流
   static/admin/     管理页面（index.html / admin.css / admin.js / favicon.svg）
   database/003_admin_audit.sql  审计表（只新增表，不改 001／002）
@@ -131,7 +133,49 @@ python -m backend.cli api --port 8000
 
 抽屉里同时展示解析记录（最近 5 次），包含状态、错误码、观点数与起止时间。
 
-## 五、证据与完整源文件
+## 五、资料目录：让 `data` 成为动态数据源
+
+老师给的语料是「死」的：`data/data1`、`data/data2` 是固定快照。实际使用中语料每天
+都在变，所以管理端新增了「资料目录」，把 `data/` 变成可增删改的数据源：
+
+![资料目录](images/admin-dataset.png)
+
+**设计口径**：磁盘上的 `data/` 是原文存放地，数据库是供解析使用的副本。面板每次
+写盘、删盘都会同步库内记录；扫描时按相对路径对账，得到四种状态：
+
+| 状态 | 含义 | 页面操作 |
+| --- | --- | --- |
+| 已同步 | 磁盘与库内都有、字节数一致 | 查看、重新导入（强制校验指纹）、删除 |
+| 待导入 | 只在磁盘上有（新放进 `data/` 的文件） | 导入 |
+| 内容已变 | 两边都有但字节数不同 | 更新（登记为新版本） |
+| 库内残留 | 只在库里有（磁盘文件被移走或删除） | 库内查看、删除库内记录 |
+
+**页面能做的事**：
+
+1. **扫描对账**：`data_root` 来自 `config.local.json`，页面顶部显示绝对路径；列出
+   全部文件并标注状态，支持按路径关键字、格式、状态筛选。
+2. **导入 / 更新**：单行「导入」「更新」，或勾选后「导入选中」；「同步待导入 / 变更」
+   会循环分批处理，直到没有剩余。
+3. **删除**：勾选后「删除选中」，默认同时删除库内副本；被报告或证据引用的原文会
+   **跳过并提示**，避免证据链断开。也可以取消勾选「同时删除库内副本」，只删磁盘。
+4. **上传写盘**：「数据录入」页勾选「同时写入资料目录」后，上传的文件先落到
+   `data/uploads/YYYYMMDD/`，再登记入库，因此也会出现在资料目录里，形成闭环。
+
+**为什么是「磁盘为准、库为副本」**：解析、观点、证据依赖库内的 `raw_articles` /
+`raw_contents`，让 Python 直接读文件会破坏现有流水线；而只把文件留在库里又满足不了
+「data 动态变化」。所以面板同时写两边，扫描时以磁盘为准核对库内副本。
+
+**安全与细节**：
+
+- 所有路径走 `normalize_relative_path`，再确认落在 `data_root` 之内，拒绝 `..`、
+  绝对路径、盘符与越界路径。
+- 删除文件后清理空目录，但保留第一层目录（`data1`、`data2`、`uploads`）。
+- 写盘用「同目录临时文件 + `os.replace`」原子替换，避免扫描或解析读到半个文件；
+  入库失败会自动回滚刚写入的文件。
+- 库内副本删除后，顺带清理不再被任何行引用的 `raw_contents`，避免 BLOB 白占空间。
+- 扫描用 `os.scandir` 逐层遍历，9330 个文件约 0.4 秒；翻页耗时相同。
+
+## 六、证据与完整源文件
 
 这是本阶段的核心需求：**证据必须能回到完整的原始文件**，而不是只看到摘录。
 
@@ -161,7 +205,7 @@ python -m backend.cli api --port 8000
 与公开接口的区别：`GET /evidence/{id}/source` 是给 5 号前端用的只读接口，HTML 只
 返回已保存的摘录（不读原文文件）。需要整篇原文时走管理端接口，两者鉴权令牌不同。
 
-## 六、接口一览
+## 七、接口一览
 
 除页面与静态资源外，所有接口都需要管理令牌（Cookie 或 Bearer）。错误统一为
 `{"error": 错误码, "detail": 说明}`。
@@ -177,7 +221,7 @@ python -m backend.cli api --port 8000
 | `GET /admin/overview` | 总量与各队列待处理数 |
 | `GET /admin/queue/{kind}` | 分页取某类待清洗记录 |
 | `GET /admin/articles` | 原文库：路径关键字、格式、只看异常、分页 |
-| `POST /admin/articles` | multipart 上传，逐条返回 `inserted`／`skipped`／`updated`／`failed` |
+| `POST /admin/articles` | multipart 上传，逐条返回 `inserted`／`skipped`／`updated`／`failed`；`write_to_disk=true` 时同时写入资料目录 |
 | `GET /admin/articles/{id}` | 原文元数据 |
 | `DELETE /admin/articles/{id}` | 删除未被报告或证据引用的原文（清理导入错误），否则 409 |
 | `GET /admin/articles/{id}/file` | 完整源文件（可指定历史版本） |
@@ -190,6 +234,11 @@ python -m backend.cli api --port 8000
 | `GET /admin/evidence/{id}` | 证据上下文 |
 | `GET /admin/evidence/{id}/file` | 完整源文件 |
 | `GET /admin/audit` | 最近的管理员改动 |
+| `GET /admin/dataset` | 资料目录概览：根路径、四类状态计数、磁盘大小与格式分布 |
+| `GET /admin/dataset/files` | 分页对账列表；`query`／`file_format`／`status` 筛选 |
+| `POST /admin/dataset/import` | 按 `paths` 导入，或按 `status=missing/changed` 批量同步；`dry_run` 只预览 |
+| `POST /admin/dataset/delete` | 删除磁盘文件，`delete_db` 控制是否同时删除库内副本 |
+| `GET /admin/dataset/file` | 预览尚未入库的磁盘文件（`mode=inline/download`、`render`） |
 
 状态码：
 
@@ -199,11 +248,11 @@ python -m backend.cli api --port 8000
 | 404 | 报告、观点、证据、原文不存在 |
 | 409 | 观点业务键与已有记录冲突，或原文仍被报告／证据引用不能删除 |
 | 413 | 上传或下载超过大小上限 |
-| 422 | 枚举非法、日期格式错误、路径越界、空改动、`relative_path` 与多文件同传 |
+| 422 | 枚举非法、日期格式错误、路径越界、空改动、`relative_path` 与多文件同传、资料目录状态非法、单批超过 200 个、删除时两个开关都关闭 |
 | 429 | 登录失败过多，或已有解析任务在跑 |
 | 503 | 未配置 `admin.token`，或数据库不可用 |
 
-## 七、审计
+## 八、审计
 
 每次清洗改动与批量上传写一条 `admin_audit_log`：动作、目标类型与 ID、操作人、改动
 前后快照、时间。页面「操作日志」按时间倒序展示，并把前后差异压缩成一行（如
@@ -212,30 +261,33 @@ python -m backend.cli api --port 8000
 审计写入是**尽力而为**的：表不存在（未执行 003）或写入失败只记服务日志，不会让
 已经提交的业务改动回滚；页面会提示执行迁移脚本。
 
-## 八、安全与边界
+## 九、安全与边界
 
 - 管理端与只读端令牌分离：`api.token` 只能查观点，`admin.token` 才能改数据；
   用管理令牌请求 `/opinions` 会得到 401。
 - 上传路径做归一与黑名单校验：拒绝绝对路径、盘符、`..`、控制字符、系统保留名与
   非 PDF/HTML/PNG 扩展名；入库路径固定为 POSIX 风格。
 - 页面所有动态内容经 `esc()` 转义后写入 DOM，研报正文不会被当作 HTML 执行。
-- 管理端不写本地磁盘：原文以 BLOB 存进 MySQL，`data/` 只用于命令行批量导入。
+- 管理端默认不直接写本地磁盘：原文以 BLOB 存进 MySQL。只有「资料目录」的导入/删除
+  与上传时勾选「同时写入资料目录」才会动 `data/`，且所有路径都经过根目录校验。
 - 解析与上传都在线程池里执行，不阻塞事件循环；解析并发上限为 1。
 - 没有实现「新增观点」：观点方向只能来自规则／模型抽取后的人工修正，
   `opinions.source` 仍然只有 `rule`／`llm`，避免污染趋势统计口径。
 
-## 九、自测
+## 十、自测
 
 ```powershell
 python -m unittest discover -s test -t . -v
 ```
 
-新增 74 个用例（`test_admin_sessions.py`、`test_admin_store.py`、`test_admin_api.py`，
-以及 `test_config.py` 里的管理端配置断言），覆盖：
+全套 250 个用例通过；本阶段新增的用例分布在 `test_admin_sessions.py`、
+`test_admin_store.py`、`test_admin_api.py`、`test_admin_dataset.py` 以及
+`test_config.py` 的管理端配置断言里，覆盖：
 
 - 会话签发、过期、注销、容量淘汰；登录失败限流与窗口滑动。
 - 上传路径归一（绝对路径、盘符、`..`、控制字符、保留名、非法扩展名）。
-- 上传入库：空文件、超限、格式无法识别、指定路径、机构与采集日期回写。
+- 上传入库：空文件、超限、格式无法识别、指定路径、机构与采集日期回写；
+  勾选写盘时先落盘再入库、入库失败回滚文件。
 - 队列计数与分页参数、未知队列名、概览计数。
 - 元数据修正：改日期同步 `sort_day`、日期与来源矛盾、报告不存在。
 - 观点修正：方向自动识别、`none` 不能有方向、`unconditional` 必须有方向、
@@ -245,10 +297,12 @@ python -m unittest discover -s test -t . -v
   `inline`／`attachment`、`render` 的 sandbox CSP、404／413。
 - 登录 Cookie 的 `HttpOnly`／`Path`／`SameSite`、退出后失效、错误令牌 401、
   管理令牌不能访问只读接口。
+- 资料目录：四种对账状态、筛选与分页、越界路径拒绝、批量上限、导入失败逐条返回、
+  被引用原文拒绝删除、只删磁盘不动库、空目录清理与一级目录保留、原子写盘与回滚。
 
 测试全部使用假连接与假 `backend.store`，不连数据库、不调用外部命令。
 
-## 十、Windows 上补 Poppler（PDF 解析）
+## 十一、Windows 上补 Poppler（PDF 解析）
 
 `backend/parsers/pdf.py` 调用 Poppler 的 `pdftotext`。缺少它时分析不会崩，但每篇 PDF
 都会以 `pdf_tool_missing` 进入「解析失败」队列。Windows 没有包管理器时：

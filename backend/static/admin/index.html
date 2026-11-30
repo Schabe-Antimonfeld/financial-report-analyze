@@ -37,6 +37,7 @@
       <nav class="nav" id="nav">
         <button class="nav-item active" data-view="overview"><span>概览</span><em id="nav-badge-overview" class="badge" hidden></em></button>
         <button class="nav-item" data-view="ingest"><span>数据录入</span></button>
+        <button class="nav-item" data-view="dataset"><span>资料目录</span></button>
         <button class="nav-item" data-view="clean"><span>数据清洗</span><em id="nav-badge-clean" class="badge" hidden></em></button>
         <button class="nav-item" data-view="library"><span>原文库</span></button>
         <button class="nav-item" data-view="audit"><span>操作日志</span></button>
@@ -103,6 +104,10 @@
               <span>指定相对路径（可选，同名再传会登记为新版本）</span>
               <input id="inp-path" placeholder="data1/20240301/宝城期货_210703.PDF" maxlength="400">
             </label>
+            <label class="check" style="margin-top:12px">
+              <input type="checkbox" id="inp-write-disk" checked>
+              同时写入资料目录（写入后可在「资料目录」里管理和删除）
+            </label>
             <div class="row-end">
               <button class="ghost" id="btn-clear-files">清空</button>
               <button class="primary" id="btn-upload">上传并入库</button>
@@ -124,6 +129,53 @@
             <button class="ghost" id="btn-close-analysis">收起</button>
           </div>
           <div id="analysis-body"></div>
+        </div>
+      </section>
+
+      <section class="view" id="view-dataset" hidden>
+        <div class="panel">
+          <div class="panel-head">
+            <h2>资料目录</h2>
+            <span class="muted mono" id="dataset-root">—</span>
+          </div>
+          <div class="stat-chips" id="dataset-stats"></div>
+          <form class="toolbar" id="dataset-form">
+            <label class="field inline">
+              <span>路径关键字</span>
+              <input id="dataset-query" placeholder="20240301 或 宝城" maxlength="200">
+            </label>
+            <label class="field inline">
+              <span>格式</span>
+              <select id="dataset-format">
+                <option value="">全部</option>
+                <option value="pdf">PDF</option>
+                <option value="html">HTML</option>
+                <option value="png">PNG</option>
+              </select>
+            </label>
+            <label class="field inline">
+              <span>状态</span>
+              <select id="dataset-status">
+                <option value="">全部</option>
+                <option value="missing">待导入</option>
+                <option value="changed">内容已变</option>
+                <option value="synced">已同步</option>
+                <option value="db_only">库内残留</option>
+              </select>
+            </label>
+            <button class="primary" type="submit">查询</button>
+            <button class="ghost" type="button" id="dataset-refresh">重新扫描</button>
+          </form>
+          <div class="batch-bar" id="dataset-batch" hidden>
+            <span id="dataset-selected">已选 0 个</span>
+            <button class="ghost tiny" type="button" id="dataset-clear">取消选择</button>
+            <button class="primary tiny" type="button" id="dataset-import">导入选中</button>
+            <button class="ghost tiny" type="button" id="dataset-sync">同步待导入 / 变更</button>
+            <label class="check"><input type="checkbox" id="dataset-del-db" checked> 同时删除库内副本</label>
+            <button class="danger tiny" type="button" id="dataset-delete">删除选中</button>
+          </div>
+          <div class="table-wrap" id="dataset-table"></div>
+          <div class="pager" id="dataset-pager"></div>
         </div>
       </section>
 
