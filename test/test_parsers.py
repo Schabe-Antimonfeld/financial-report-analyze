@@ -27,7 +27,7 @@ from backend.parsers.pdf import (
 )
 from backend.parsers.png import TESSERACT_COMMAND, extract_png
 from backend.parsers.table import extract_strategy_table
-from backend.rules import extract_opinions
+from backend.rules import extract_metadata, extract_opinions
 
 
 def _article(content: bytes, file_format: str) -> RawArticle:
@@ -77,6 +77,51 @@ def test_plain_table_headers_link_forecast_to_row_product():
     [evidence] = scope.evidence
     assert evidence.quote == "预计短期偏强"
     assert evidence.block_id == next(block.block_id for block in blocks if evidence.quote in block.text)
+
+
+def test_current_html_headline_supplies_title_and_direction():
+    article = _article("""<article><h1>全国客服热线</h1>
+        <h2>【徽商头条】玻璃震荡偏空</h2><p>关注库存变化。</p>
+        <p>上一篇：铜短期看涨</p></article>""".encode(), "html")
+    blocks = extract_blocks(article).blocks
+    metadata = extract_metadata(article, blocks)
+    [scope] = extract_opinions(blocks, metadata).scopes
+    assert metadata.title == "【徽商头条】玻璃震荡偏空"
+    assert (scope.product_id, scope.direction) == ("fg", "bearish")
+    assert scope.evidence[0].quote == metadata.title
+    assert all("上一篇" not in block.text for block in blocks)
+
+
+def test_html_headline_date_does_not_make_the_direction_historical():
+    title = "检修装置增多，甲醇偏强运行-甲醇早评-2024年3月19日"
+    article = _article(f"<article><h2>{title}</h2><p>关注库存。</p></article>".encode(), "html")
+    blocks = extract_blocks(article).blocks
+    [scope] = extract_opinions(blocks, extract_metadata(article, blocks)).scopes
+    assert (scope.product_id, scope.direction, scope.evidence[0].quote) == ("ma", "bullish", title)
+
+
+def test_html_headline_uses_report_topic_to_resolve_price_alias():
+    title = "供应收紧或致油价维持震荡-原油早评-2024年3月4日"
+    article = _article(f"<article><h2>{title}</h2><p>关注库存。</p></article>".encode(), "html")
+    blocks = extract_blocks(article).blocks
+    [scope] = extract_opinions(blocks, extract_metadata(article, blocks)).scopes
+    assert (scope.product_id, scope.direction, scope.evidence[0].quote) == ("sc", "range", title)
+
+
+def test_html_layout_table_keeps_named_forecast_and_ignores_other_products():
+    forecast = "短期来看，棉花依旧维持震荡整理的概率较大"
+    html = (
+        "<article><h1>棉花早评2024-03-15</h1><table>"
+        "<tr><td>昨日棉花下跌。预计铜价上涨。"
+        "短期来看，我们认为棉花现货价格仍将下跌。</td></tr>"
+        f"<tr><td>{forecast}。建议观望。</td></tr></table></article>"
+    )
+    article = _article(html.encode(), "html")
+    blocks = extract_blocks(article).blocks
+    scopes = extract_opinions(blocks, extract_metadata(article, blocks)).scopes
+    [scope] = [scope for scope in scopes if scope.direction]
+    assert (scope.product_id, scope.period_key, scope.direction) == ("cf", "short_term", "range")
+    assert scope.evidence[0].quote == forecast
 
 
 def _pdf_xhtml() -> bytes:

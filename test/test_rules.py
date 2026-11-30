@@ -188,6 +188,129 @@ class TestExtractMetadata(unittest.TestCase):
 class TestExtractOpinions(unittest.TestCase):
     """观点规则测试。"""
 
+    def test_html_forecast_keeps_distinct_periods_and_rejects_volume_direction(self):
+        block = _block(
+            "b", 1, "paragraph",
+            "原油：预计短期盘面在高位承压回落，中长期偏强运行。"
+            "预计原油废钢日耗有继续走弱的可能。",
+            heading_path=["原油"],
+        )
+        block = replace(block, location={"format": "html", "element_index": 1})
+        scopes = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual({(s.product_id, s.period_key, s.direction) for s in scopes if s.direction},
+                         {("sc", "short_term", "bearish"), ("sc", "long_term", "bullish")})
+        self.assertTrue(all("日耗" not in e.quote for s in scopes for e in s.evidence))
+
+    def test_html_core_view_keeps_direction_before_its_explanation(self):
+        quote = "核心观点：震荡偏空 成材端需求持续未见好转"
+        block = _block("b", 1, "paragraph", quote, heading_path=["【钢材】螺纹又见3500"])
+        block = replace(block, location={"format": "html", "element_index": 1})
+        [scope] = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual((scope.product_id, scope.direction, scope.evidence[0].quote),
+                         ("rb", "bearish", quote))
+
+    def test_html_outlook_quote_keeps_the_period_cue(self):
+        quote = "短期来看，苹果期货区间震荡可能性较大"
+        block = _block("b", 1, "paragraph", f"货源质量分化，{quote}。")
+        block = replace(block, location={"format": "html", "element_index": 1})
+        [scope] = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual((scope.product_id, scope.period_key, scope.direction, scope.evidence[0].quote),
+                         ("ap", "short_term", "range", quote))
+
+    def test_html_numeric_range_requires_a_price_forecast(self):
+        for quote, expected in [
+            ("预计锌价二季度运行区间20,500-22,000元/吨", "range"),
+            ("预期沪锌短期将在20500至22000元/吨区间运行", "range"),
+            ("预计锌库存运行区间20,500-22,000", None),
+            ("预计现货锌价运行区间20,500-22,000元/吨", None),
+            ("预计锌价运行区间22000-20000元/吨", None),
+            ("建议锌期货在20500至22000元/吨区间操作", None),
+        ]:
+            with self.subTest(quote=quote):
+                block = _block("b", 1, "paragraph", quote)
+                block = replace(block, location={"format": "html", "element_index": 1})
+                scopes = extract_opinions([block], ReportMetadata()).scopes
+                self.assertEqual([s.direction for s in scopes if s.direction], [expected] if expected else [])
+                if expected:
+                    self.assertEqual(scopes[0].evidence[0].quote, quote)
+
+    def test_html_section_outlook_preserves_compound_direction(self):
+        quote = "花生：偏弱震荡为主"
+        block = _block("b", 1, "paragraph", f"{quote}\n昨日花生期货小幅上涨。")
+        block = replace(block, location={"format": "html", "element_index": 1})
+        [scope] = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual((scope.product_id, scope.direction, scope.evidence[0].quote),
+                         ("pk", "bearish", quote))
+
+    def test_html_shared_forecast_keeps_both_explicit_products(self):
+        quote = "展望后市，非农数据公布前预计金银将面临短期回调"
+        block = _block("b", 1, "paragraph", f"昨日黄金和白银上涨。{quote}。")
+        block = replace(block, location={"format": "html", "element_index": 1})
+        scopes = extract_opinions([block], ReportMetadata()).scopes
+        self.assertEqual({(s.product_id, s.period_key, s.direction) for s in scopes if s.direction},
+                         {("au", "short_term", "bearish"), ("ag", "short_term", "bearish")})
+        self.assertTrue(all(e.quote == quote for s in scopes for e in s.evidence if e.kind == "outlook"))
+
+    def test_html_author_stance_uses_single_product_strategy_title(self):
+        blocks = [_block("nav", 1, "paragraph", "风险提示"),
+                  _block("title", 2, "paragraph", "每周策略——镍（3月25日）"),
+                  _block("view", 3, "paragraph", "因此保持谨慎看空，建议逢高试空。")]
+        blocks = [replace(block, location={"format": "html", "element_index": index})
+                  for index, block in enumerate(blocks, 1)]
+        [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+        self.assertEqual((scope.product_id, scope.direction, scope.evidence[0].quote),
+                         ("ni", "bearish", "因此保持谨慎看空"))
+
+    def test_html_price_alias_requires_the_matching_report_topic(self):
+        quote = "宏观压力使油价短期面临一定回调压力"
+        for header, expected in [("原油周报", ["bearish"]), ("棕榈油周报", [])]:
+            with self.subTest(header=header):
+                block = _block("b", 1, "paragraph", quote, heading_path=[header])
+                block = replace(block, location={"format": "html", "element_index": 1})
+                scopes = extract_opinions([block], ReportMetadata(title=header)).scopes
+                self.assertEqual([s.direction for s in scopes if s.direction], expected)
+
+    def test_html_forward_stance_takes_precedence_over_recap_title(self):
+        quote = "后市宜保持震荡偏强思路"
+        block = _block("b", 1, "paragraph", f"玉米：玉米小幅下跌 后市震荡对待\n粮价上涨。{quote}。")
+        block = replace(block, location={"format": "html", "element_index": 1})
+        [scope] = extract_opinions([block], ReportMetadata(title="玉米日评")).scopes
+        self.assertEqual((scope.product_id, scope.direction, scope.evidence[0].quote),
+                         ("c", "bullish", quote))
+
+    def test_html_upside_and_downside_space_require_local_price_context(self):
+        for quote, expected in [
+            ("玻璃盘面跌破成本，下方仍有空间", ["bearish"]),
+            ("昨日玻璃盘面偏弱，下方仍有空间", []),
+            ("玻璃需求不足，下方仍有空间", []),
+            ("玻璃现货价格回落，下方仍有空间", []),
+        ]:
+            with self.subTest(quote=quote):
+                block = _block("b", 1, "paragraph", quote)
+                block = replace(block, location={"format": "html", "element_index": 1})
+                scopes = extract_opinions([block], ReportMetadata()).scopes
+                self.assertEqual([s.direction for s in scopes if s.direction], expected)
+                if expected:
+                    self.assertEqual(scopes[0].evidence[0].quote, quote)
+
+    def test_html_price_conclusion_carries_the_local_product_and_grounded_quote(self):
+        for text, expected in [
+            ("短期甲醇进口供应处于低位，价格预期震荡偏多", [("ma", "bullish")]),
+            ("整体来看焦炭需求支撑依然不足，驱动期货偏弱运行，建议暂时观望",
+             [("j", "bearish")]),
+            ("昨日焦炭需求依然偏弱，驱动期货偏弱运行", []),
+            ("焦炭和铁矿需求仍偏弱，驱动期货偏弱运行", []),
+            ("短期甲醇供应处于低位，现货报价持平，价格预期震荡偏多", []),
+        ]:
+            with self.subTest(text=text):
+                block = _block("b", 1, "paragraph", text)
+                block = replace(block, location={"format": "html", "element_index": 1})
+                scopes = extract_opinions([block], ReportMetadata()).scopes
+                self.assertEqual([(s.product_id, s.direction) for s in scopes if s.direction], expected)
+                for scope in scopes:
+                    if scope.direction:
+                        self.assertEqual(scope.evidence[0].quote, text)
+
     def test_price_forecast_outranks_session_recap(self):
         blocks = [
             _block("scope", 1, "paragraph", "期货研究报告|天然橡胶日报2024-03-14"),
