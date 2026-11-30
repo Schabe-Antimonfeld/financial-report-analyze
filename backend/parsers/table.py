@@ -6,11 +6,20 @@ from bisect import bisect_right
 from collections import defaultdict
 from typing import Any
 
-FIRST_HEADERS = {"品种", "合约", "标的"}
-PERIOD_HEADERS = {"日内", "短期", "中期"}
+FIRST_HEADERS = {"品种", "品种/合约", "合约", "标的"}
+PERIOD_HEADERS = {"日内", "短期", "中期", "长期", "本周", "下周"}
+OUTLOOK_HEADERS = {"观点", "方向", "行情展望"}
 STOP_ROW_WORDS = ("说明", "备注", "风险提示", "后市展望", "免责声明")
-DIRECTION_WORDS = ("上涨", "下跌", "震荡", "看多", "看空", "偏强", "偏弱")
-CONTRACT = re.compile(r"(?:[A-Za-z]{1,3})?\d{4}")
+DIRECTION_WORDS = ("上涨", "下跌", "震荡", "看多", "看空", "看涨", "看跌", "偏强", "偏弱")
+CONTRACT = re.compile(r"(?:[A-Za-z]{1,3}\s*\d{3,4}|\d{4})(?!\d)")
+
+
+def _header(text: str) -> str:
+    value = re.sub(r"\s+", "", text)
+    for ending in ("观点", "方向", "展望"):
+        if value.endswith(ending) and value.removesuffix(ending) in PERIOD_HEADERS:
+            return value.removesuffix(ending)
+    return value
 
 
 def build_column_edges(
@@ -135,6 +144,17 @@ def _table_right(
     return data_right
 
 
+def _right_boundary(
+    header_row: list[dict[str, Any]], last_header: dict[str, Any]
+) -> float | None:
+    """Use the next header on the same row to bound the final period column."""
+    edge = last_header["bbox"][2]
+    neighbor = next((word for word in header_row if word["bbox"][0] >= edge), None)
+    if neighbor is None:
+        return None
+    return max(edge, (_center_x(last_header) + _center_x(neighbor)) / 2)
+
+
 def _visual_rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     """把不同 XML/OCR 行中的词按纵向位置重新组成视觉行。"""
     rows: list[list[dict[str, Any]]] = []
@@ -154,28 +174,13 @@ def _visual_rows(words: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
     return rows
 
 
-def _row_label(
-    row: list[dict[str, Any]],
-    first_division: float,
-) -> tuple[str, str | None, list[dict[str, Any]]] | None:
-    label_words = [word for word in row if _center_x(word) < first_division]
-    if not label_words:
-        return None
-    label = _join_text(label_words)
-    compact = re.sub(r"\s+", "", label)
-    if not compact or any(word in compact for word in STOP_ROW_WORDS):
-        return None
-    match = CONTRACT.search(compact)
+def _row_label(text: str) -> tuple[str, str | None] | None:
+    match = CONTRACT.search(text)
     if match:
-        product = (compact[: match.start()] + compact[match.end() :]).strip(" :-") or compact
-        return product, match.group(0), label_words
-    other_text = _join_text([word for word in row if word not in label_words])
-    if (
-        re.fullmatch(r"[\u4e00-\u9fffA-Za-z]{1,12}", compact)
-        and compact not in FIRST_HEADERS
-        and any(word in other_text for word in DIRECTION_WORDS)
-    ):
-        return compact, None, label_words
+        product = (text[: match.start()] + text[match.end() :]).strip(" :-") or text
+        return product, match.group(0)
+    if re.fullmatch(r"[\u4e00-\u9fffA-Za-z]{1,12}", text) and text not in FIRST_HEADERS:
+        return text, None
     return None
 
 
@@ -196,28 +201,43 @@ def extract_strategy_table(
         headers = [
             word
             for word in header_row
-            if str(word.get("text", "")).strip() in FIRST_HEADERS | PERIOD_HEADERS
+            if _header(str(word.get("text", ""))) in FIRST_HEADERS | PERIOD_HEADERS
         ]
-        if not any(word["text"].strip() in FIRST_HEADERS for word in headers):
+        first_headers = [word for word in headers if _header(word["text"]) in FIRST_HEADERS]
+        if not first_headers:
             continue
-        if not any(word["text"].strip() in PERIOD_HEADERS for word in headers):
-            continue
+        if not any(_header(word["text"]) in PERIOD_HEADERS for word in headers):
+            outlook = [word for word in header_row if _header(str(word.get("text", ""))) in OUTLOOK_HEADERS]
+            if not outlook:
+                continue
+            headers = [first_headers[0], outlook[0]]
         headers.sort(key=lambda item: item["bbox"][0])
         centers = [_center_x(word) for word in headers]
         if len(centers) < 2:
             continue
         first_division = (centers[0] + centers[1]) / 2
+        right_boundary = _right_boundary(header_row, headers[-1])
         anchors: list[dict[str, Any]] = []
+        section_top = None
         for row in rows[header_index + 1 :]:
             if anchors:
                 gap = _center_y(row[0]) - anchors[-1]["center"]
                 if gap > max(max_gap, anchors[-1].get("row_gap", default_gap) * 3):
                     break
-            label = _row_label(row, first_division)
+            label_words = [word for word in row if _center_x(word) < first_division]
+            label_text = re.sub(r"\s+", "", _join_text(label_words))
+            if any(marker in label_text for marker in STOP_ROW_WORDS):
+                section_top = min(word["bbox"][1] for word in row)
+                break
+            label = _row_label(label_text)
             if label is None:
                 continue
-            product, contract, label_words = label
-            period_words = [word for word in row if word not in label_words]
+            product, contract = label
+            period_words = [
+                word for word in row
+                if word not in label_words
+                and (right_boundary is None or _center_x(word) <= right_boundary)
+            ]
             if not any(
                 direction in _join_text(period_words)
                 for direction in DIRECTION_WORDS
@@ -243,7 +263,7 @@ def extract_strategy_table(
             [header["bbox"][0]]
             + [word["bbox"][0] for anchor in anchors for word in anchor["label_words"]]
         )
-        table_right = _table_right(headers, anchors)
+        table_right = right_boundary if right_boundary is not None else _table_right(headers, anchors)
         try:
             column_edges = build_column_edges(headers, table_left, table_right)
         except ValueError:
@@ -255,6 +275,8 @@ def extract_strategy_table(
             following = anchors[index + 1]["center"] if index + 1 < len(anchors) else anchor["center"] + anchor["row_gap"]
             top = (previous + anchor["center"]) / 2
             bottom = (following + anchor["center"]) / 2
+            if section_top is not None:
+                bottom = min(bottom, section_top)
             row_words = [
                 word
                 for word in words

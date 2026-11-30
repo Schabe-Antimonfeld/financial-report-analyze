@@ -17,6 +17,7 @@ from backend.parsers.table import (
     extract_strategy_table,
     group_words,
 )
+from backend.textutil import normalize_text
 
 PDF_LAYOUT_COMMAND = ["pdftotext", "-bbox-layout", "-enc", "UTF-8", "-", "-"]
 PDF_TEXT_COMMAND = ["pdftotext", "-layout", "-enc", "UTF-8", "-", "-"]
@@ -163,6 +164,37 @@ def _layout_pages(root: ET.Element) -> list[dict[str, Any]]:
     return pages
 
 
+def _join_lines(blocks: list[Block]) -> list[Block]:
+    """Join wrapped body text while keeping the original page coordinates."""
+    result: list[Block] = []
+    previous: Block | None = None
+    for block in blocks:
+        left = previous.location.get("bbox") if previous else None
+        right = block.location.get("bbox")
+        if previous is not None and left and right:
+            height = left[3] - left[1]
+            gap = right[1] - left[3]
+            if (
+                previous.kind == block.kind == "paragraph"
+                and len(previous.text) >= 18
+                and not previous.text.endswith(("。", "！", "？", "；", "：", "!", "?", ";", ":", "."))
+                and not re.match(r"^(?:[■●◆【]|\d{1,2}[、.]|[一二三四五六七八九十]+、)", block.text)
+                and abs(left[0] - right[0]) <= height * 0.45
+                and -height * 0.15 <= gap <= height * 0.75
+                and height * 0.75 <= right[3] - right[1] <= height * 1.25
+                and right[2] <= left[2] + height * 2
+            ):
+                joined = result[-1]
+                joined.text = _join_words([joined.text, block.text])
+                joined.normalized = normalize_text(joined.text)
+                joined.location["bbox"] = _line_bbox([joined.location["bbox"], right])
+                previous = block
+                continue
+        result.append(block)
+        previous = block
+    return result
+
+
 def _page_blocks(page: dict[str, Any], article: RawArticle) -> list[Block]:
     """还原本页策略表，并保留未属于表格的正文行。"""
     table = extract_strategy_table(page["words"])
@@ -204,7 +236,8 @@ def _page_blocks(page: dict[str, Any], article: RawArticle) -> list[Block]:
             order = line["order"]
         if text:
             entries.append((order, 0, _new_block(article, text, location(bbox))))
-    return [block for _order, _index, block in sorted(entries, key=lambda item: (item[0], item[1]))]
+    blocks = [block for _order, _index, block in sorted(entries, key=lambda item: (item[0], item[1]))]
+    return _join_lines(blocks)
 
 
 def _parse_layout_xhtml(root: ET.Element, article: RawArticle) -> list[Block]:
