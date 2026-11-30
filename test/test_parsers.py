@@ -15,7 +15,8 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.models import Block, ExtractionResult, RawArticle
+from backend.models import Block, ExtractionResult, RawArticle, ReportMetadata
+from backend.parsers import extract_blocks
 from backend.parsers.html import decode_html, extract_html
 from backend.parsers.pdf import (
     PDF_LAYOUT_COMMAND,
@@ -26,6 +27,7 @@ from backend.parsers.pdf import (
 )
 from backend.parsers.png import TESSERACT_COMMAND, extract_png
 from backend.parsers.table import extract_strategy_table
+from backend.rules import extract_opinions
 
 
 def _article(content: bytes, file_format: str) -> RawArticle:
@@ -87,10 +89,13 @@ def _pdf_strategy_xhtml() -> bytes:
     <block><line><word xMin="162.38" yMin="189.61664" xMax="185.06" yMax="200.65664">短期</word></line></block>
     <block><line><word xMin="197.81" yMin="189.61664" xMax="220.49" yMax="200.65664">中期</word></line></block>
     <block><line><word xMin="233.21" yMin="189.61664" xMax="255.89" yMax="200.65664">日内</word></line></block>
+    <block><line><word xMin="300" yMin="189.61664" xMax="346" yMax="200.65664">策略参考</word></line></block>
     <block><line><word xMin="92.184" yMin="224.82896" xMax="106.22" yMax="235.38896">铜</word><word xMin="106.22" yMin="224.82896" xMax="128.18" yMax="235.38896">2404</word></line></block>
     <block><line><word xMin="164.45" yMin="225.569" xMax="183.05" yMax="234.569">上涨</word></line></block>
     <block><line><word xMin="199.85" yMin="225.569" xMax="218.45" yMax="234.569">震荡</word></line></block>
-    <block><line><word xMin="222" yMin="225.569" xMax="250.97" yMax="234.569">震荡偏强</word></line></block>
+    <block><line><word xMin="235.01" yMin="219.689" xMax="253.85" yMax="228.689">震荡</word></line></block>
+    <block><line><word xMin="304" yMin="225.569" xMax="341.47" yMax="234.569">逢低做多</word></line></block>
+    <block><line><word xMin="235.01" yMin="231.449" xMax="253.85" yMax="240.449">偏强</word></line></block>
     <block><line><word xMin="92.184" yMin="252.69896" xMax="106.22" yMax="263.25896">锌</word><word xMin="106.22" yMin="252.69896" xMax="128.18" yMax="263.25896">2404</word></line></block>
     <block><line><word xMin="164.45" yMin="253.439" xMax="183.05" yMax="262.439">下跌</word></line></block>
     <block><line><word xMin="199.85" yMin="253.439" xMax="218.45" yMax="262.439">上涨</word></line></block>
@@ -622,7 +627,7 @@ def test_pdf_strategy_table_cells_and_body_are_separated() -> None:
     """PDF 策略表还原三个周期，并不再与正文行重复。"""
     with patch("backend.parsers.pdf.subprocess.run") as run:
         run.return_value = _completed(_pdf_strategy_xhtml())
-        result = extract_pdf(_article(b"%PDF-fake", "pdf"))
+        result = extract_blocks(_article(b"%PDF-fake", "pdf"))
     cells = {
         ((block.table or {})["row_label"], (block.table or {})["headers"][0]): block
         for block in result.blocks
@@ -642,7 +647,11 @@ def test_pdf_strategy_table_cells_and_body_are_separated() -> None:
     assert cells[("铜", "短期")].table["col"] == 2
     assert cells[("锌", "中期")].text == "上涨"
     paragraphs = [block.text for block in result.blocks if block.kind == "paragraph"]
-    assert paragraphs == ["后市展望", "铜价震荡上行"]
+    assert paragraphs == ["策略参考", "逢低做多", "后市展望", "铜价震荡上行"]
+    scopes = extract_opinions(result.blocks, ReportMetadata()).scopes
+    assert {scope.period_key: scope.direction for scope in scopes if scope.contract == "CU2404"} == {
+        "intraday": "bullish", "short_term": "bullish", "medium_term": "range",
+    }
 
 
 def test_pdf_scanned_page_uses_ocr_and_maps_coordinates() -> None:
@@ -954,3 +963,18 @@ def test_strategy_table_last_column_beyond_header() -> None:
     cells = _cells_by_label(table)
     assert ("铜", "日内") in cells
     assert cells[("铜", "日内")]["text"] == "震荡偏强"
+
+
+def test_strategy_table_ends_before_next_section() -> None:
+    words = _strategy_words()
+    section = [
+        {"text": "后市展望", "bbox": [56, 265, 100, 275]},
+        {"text": "正文导语", "bbox": [165, 265, 200, 275]},
+        {"text": "铁矿2405", "bbox": [92, 285, 128, 295]},
+        {"text": "预计下跌", "bbox": [164, 285, 182, 295]},
+    ]
+    table = extract_strategy_table(words + section)
+    cells = _cells_by_label(table)
+    assert {label for label, _header in cells} == {"铜", "锌"}
+    assert cells[("锌", "短期")]["text"] == "下跌"
+    assert all(id(word) not in table["consumed"] for word in section)
