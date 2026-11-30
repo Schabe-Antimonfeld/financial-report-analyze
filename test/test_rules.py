@@ -7,8 +7,10 @@ from dataclasses import replace
 from typing import Any
 
 from backend.fallback import plan_fallback
+from backend.institution_profiles import PROFILES, resolve_profile
 from backend.models import Block, RawArticle, ReportMetadata
 from backend.parsers.pdf import _join_lines
+from backend.parsers.table import extract_strategy_table
 from backend.rules import direction_matches, extract_metadata, extract_opinions
 
 
@@ -185,6 +187,82 @@ class TestExtractMetadata(unittest.TestCase):
 
 class TestExtractOpinions(unittest.TestCase):
     """观点规则测试。"""
+
+    def test_profiles_cover_the_observed_institutions_and_formats(self):
+        self.assertEqual(len(PROFILES), 85)
+        self.assertEqual(sum("html" in offers for offers in PROFILES.values()), 67)
+        self.assertEqual(sum("pdf" in offers for offers in PROFILES.values()), 38)
+        self.assertEqual(resolve_profile(None, "格林大华_214842", "pdf")[0], "格林大华")
+        self.assertIsNone(resolve_profile("未收录机构", None, "html")[1])
+        self.assertIsNone(resolve_profile("宝城期货股份有限公司", None, "html")[1])
+
+    def test_scoped_institution_fields_keep_price_stances_and_skip_trade_actions(self):
+        for issuer, fmt, blocks, expected in [
+            ("格林大华期货", "pdf", [
+                "焦炭：", "【操作建议】",
+                "昨日夜盘焦炭到达支撑位2180，或迎来短期的横幅震荡走势，下方支撑转至2110。",
+                "螺纹：", "【操作建议】", "震荡偏弱",
+            ], {"j||short_term": "range", "rb||unspecified": "bearish"}),
+            ("华融融达", "pdf", [
+                "UR2405合约收于1996元/吨", "策略建议：", "震荡偏弱对待。关注下游供需。",
+            ], {"ur||unspecified": "bearish"}),
+            ("未收录机构", "html", [
+                "铜：", "【主要观点】", "短期偏强", "【交易建议】", "逢低买入",
+            ], {"cu||short_term": "bullish"}),
+        ]:
+            with self.subTest(issuer=issuer):
+                sourced = [
+                    replace(_block(str(index), index, "paragraph", quote),
+                            location={"format": fmt, "page": 1, "element_index": index})
+                    for index, quote in enumerate(blocks, 1)
+                ]
+                scopes = extract_opinions(sourced, ReportMetadata(institution=issuer)).scopes
+                self.assertEqual({scope.scope_id: scope.direction for scope in scopes if scope.direction},
+                                 expected)
+                originals = {block.block_id: block.text for block in sourced}
+                self.assertTrue(all(
+                    e.quote in originals[e.block_id] for scope in scopes for e in scope.evidence
+                ))
+
+    def test_recap_stays_out_of_rules_and_fallback_until_new_outlook(self):
+        text = [
+            "【复盘】周度商品分析", "玉米：", "简评：本周玉米区间震荡为主。",
+            "下周展望：预计棕榈油价格上涨。",
+        ]
+        blocks = [
+            replace(_block(str(index), index, "paragraph", quote),
+                    location={"format": "pdf", "page": 1})
+            for index, quote in enumerate(text, 1)
+        ]
+        meta = ReportMetadata(institution="国金期货")
+        self.assertEqual(extract_opinions(blocks[:3], meta).scopes, [])
+        result = extract_opinions(blocks, meta)
+        self.assertEqual({scope.scope_id: scope.direction for scope in result.scopes},
+                         {"p||week:next": "bullish"})
+        self.assertEqual(plan_fallback(result), [])
+
+    def test_period_table_keeps_rows_with_look_up_and_uses_institution_alias(self):
+        layout = [
+            ("品种", (10, 10, 32, 20)),
+            ("短期观点", (63, 10, 98, 20)),
+            ("中期", (109, 10, 134, 20)),
+            ("棕榈2405", (6, 42, 49, 52)),
+            ("看涨", (70, 42, 89, 52)),
+            ("看涨", (110, 42, 130, 52)),
+        ]
+        table = extract_strategy_table([
+            {"text": quote, "bbox": box, "order": index}
+            for index, (quote, box) in enumerate(layout)
+        ])
+        self.assertIsNotNone(table)
+        blocks = [
+            replace(_block(str(index), index, "table_cell", cell["text"], table=cell["table"]),
+                    location={"format": "pdf", "page": 1, "bbox": cell["bbox"]})
+            for index, cell in enumerate(table["cells"])
+        ]
+        result = extract_opinions(blocks, ReportMetadata(institution="宝城期货"))
+        self.assertEqual({scope.scope_id: scope.direction for scope in result.scopes},
+                         {"p|P2405|short_term": "bullish", "p|P2405|medium_term": "bullish"})
 
     def test_table_cells_build_three_period_scopes(self) -> None:
         """宝城铜 2404 的三个周期单元格各自成范围。"""

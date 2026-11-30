@@ -6,11 +6,20 @@ from bisect import bisect_right
 from collections import defaultdict
 from typing import Any
 
-FIRST_HEADERS = {"品种", "合约", "标的"}
-PERIOD_HEADERS = {"日内", "短期", "中期"}
+FIRST_HEADERS = {"品种", "品种/合约", "合约", "标的"}
+PERIOD_HEADERS = {"日内", "短期", "中期", "长期", "本周", "下周"}
+OUTLOOK_HEADERS = {"观点", "方向", "行情展望"}
 STOP_ROW_WORDS = ("说明", "备注", "风险提示", "后市展望", "免责声明")
-DIRECTION_WORDS = ("上涨", "下跌", "震荡", "看多", "看空", "偏强", "偏弱")
-CONTRACT = re.compile(r"(?:[A-Za-z]{1,3})?\d{4}")
+DIRECTION_WORDS = ("上涨", "下跌", "震荡", "看多", "看空", "看涨", "看跌", "偏强", "偏弱")
+CONTRACT = re.compile(r"(?:[A-Za-z]{1,3}\s*\d{3,4}|\d{4})(?!\d)")
+
+
+def _header(text: str) -> str:
+    value = re.sub(r"\s+", "", text)
+    for ending in ("观点", "方向", "展望"):
+        if value.endswith(ending) and value.removesuffix(ending) in PERIOD_HEADERS:
+            return value.removesuffix(ending)
+    return value
 
 
 def build_column_edges(
@@ -192,12 +201,16 @@ def extract_strategy_table(
         headers = [
             word
             for word in header_row
-            if str(word.get("text", "")).strip() in FIRST_HEADERS | PERIOD_HEADERS
+            if _header(str(word.get("text", ""))) in FIRST_HEADERS | PERIOD_HEADERS
         ]
-        if not any(word["text"].strip() in FIRST_HEADERS for word in headers):
+        first_headers = [word for word in headers if _header(word["text"]) in FIRST_HEADERS]
+        if not first_headers:
             continue
-        if not any(word["text"].strip() in PERIOD_HEADERS for word in headers):
-            continue
+        if not any(_header(word["text"]) in PERIOD_HEADERS for word in headers):
+            outlook = [word for word in header_row if _header(str(word.get("text", ""))) in OUTLOOK_HEADERS]
+            if not outlook:
+                continue
+            headers = [first_headers[0], outlook[0]]
         headers.sort(key=lambda item: item["bbox"][0])
         centers = [_center_x(word) for word in headers]
         if len(centers) < 2:
