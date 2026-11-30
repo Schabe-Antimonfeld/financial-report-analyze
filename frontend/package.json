@@ -12,8 +12,8 @@
     "echarts": "^5.5.0",
     "vue": "^3.4.0"
   },
-  "devDependencies": {
-    "@vitejs/plugin-vue": "^5.0.0",
-    "vite": "^5.2.0"
+   "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.11", 
+    "vite": "^6.0.0"
   }
 }
