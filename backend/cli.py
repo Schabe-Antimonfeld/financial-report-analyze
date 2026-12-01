@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from backend.config import Settings, load_settings
-from backend.errors import BackendError
+from backend.errors import BackendError, STATUS_SAVED, STATUS_SKIPPED
 from backend.pipeline import (
     analyze_article,
     analyze_articles,
@@ -326,7 +326,7 @@ def _analyze_one(
         return 1
     payload = _preview_payload(result) if args.dry_run else result.to_dict()
     _write_payload(payload, output=args.output)
-    if result.save_result is not None and result.save_result.status != "saved":
+    if result.save_result is not None and result.save_result.status not in {STATUS_SAVED, STATUS_SKIPPED}:
         return 1
     return 0
 

@@ -49,6 +49,9 @@ KNOWN_HEADING = re.compile(r"^已知品种[:：]$")
 SHORT_HEADING = re.compile(r"^.{1,20}[:：]$")
 CONTRACT = re.compile(r"[A-Za-z]{1,2}\d{4}")
 ROW_LABEL_HEADERS = ("品种", "合约", "标的", "名称", "代码")
+RELATED_REPORT = re.compile(r"^\s*(?:上一篇|下一篇|上一条|下一条)\s*[:：]")
+REPORT_HEADLINE = re.compile(r"早评|日评|早报|日报|周报|月报|研报|头条|展望")
+PAGE_HEADING = re.compile(r"客服|服务热线|^长安研究$|^研究资讯$|^研究报告$")
 CHARSET_VALUE = re.compile(
     r"""charset\s*=\s*["']?([^;"'\s]+)""",
     re.IGNORECASE,
@@ -824,6 +827,7 @@ class _HTMLEmitter:
         self.blocks: list[Block] = []
         self.issues: list[Issue] = []
         self._heading_stack: list[tuple[int, str]] = []
+        self._headline_candidates: list[tuple[int, Block]] = []
 
     def _heading_path(self) -> list[str]:
         """取得当前小节路径。
@@ -951,11 +955,19 @@ class _HTMLEmitter:
             return _table_blocks(node, self.article, path, self.issues)
         if node.tag in HEADING_TAGS:
             text = _inline_text(node)
-            if not text:
+            if not text or RELATED_REPORT.match(text):
                 return []
             level = int(node.tag[1])
             self._apply_heading(level, text)
-            return [self._new_block("heading", text, self._heading_path(), node)]
+            block = self._new_block("heading", text, self._heading_path(), node)
+            if not PAGE_HEADING.search(text):
+                if node.attrs.get("id") == "activity-name":
+                    self._headline_candidates.append((0, block))
+                elif REPORT_HEADLINE.search(text):
+                    self._headline_candidates.append((1, block))
+                elif level == 1:
+                    self._headline_candidates.append((2, block))
+            return [block]
 
         if node.tag in {"div", "section", "main", "article", "body"} and not _is_leaf_div(node):
             return self._mixed_blocks(node)
@@ -1017,7 +1029,15 @@ class _HTMLEmitter:
 
         :return: 正文块列表。
         """
-        return self._collect_blocks(self.container)
+        blocks = [block for block in self._collect_blocks(self.container)
+                  if not RELATED_REPORT.match(block.text)]
+        candidates = self._headline_candidates
+        if candidates:
+            rank = min(rank for rank, _ in candidates)
+            preferred = [block for score, block in candidates if score == rank]
+            if len(preferred) == 1:
+                preferred[0].location["report_headline"] = True
+        return blocks
 
 
 def _resolve_attachment_path(

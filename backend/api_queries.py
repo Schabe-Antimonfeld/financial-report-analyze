@@ -357,10 +357,13 @@ def get_opinion(
     return detail
 
 
-def aggregate_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def aggregate_trends(
+    rows: list[dict[str, Any]], *, include_votes: bool = False,
+) -> list[dict[str, Any]]:
     """按机构每天一个口径一票汇总趋势点。
 
     :param rows: 已按品种、周期、来源、日期范围筛选的观点行。
+    :param include_votes: Include the voting buckets and their source opinion IDs.
     :return: 按日期与期限定义排序的日度点列表。
     """
     grouped: dict[str, list[dict[str, Any]]] = {}
@@ -391,6 +394,8 @@ def aggregate_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             },
         )
         bucket["reports"] += 1
+        if include_votes:
+            bucket.setdefault("opinion_ids", []).extend(int(row["id"]) for row in reports)
         if outcome["direction"]:
             bucket["directions"].add(outcome["direction"])
         if outcome["mixed"]:
@@ -405,7 +410,7 @@ def aggregate_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             bucket["has_unresolved"] = True
 
     points: dict[tuple[datetime.date, str | None], dict[str, Any]] = {}
-    for (sort_day, definition, _institution), bucket in votes.items():
+    for (sort_day, definition, institution), bucket in votes.items():
         point = points.setdefault(
             (sort_day, definition),
             {
@@ -424,7 +429,9 @@ def aggregate_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         point["report_count"] += bucket["reports"]
         point["institution_count"] += 1
         directions = bucket["directions"]
+        direction = None
         if bucket["has_mixed"] or len(directions) > 1:
+            direction = "mixed"
             point["mixed_count"] += 1
         elif len(directions) == 1:
             direction = next(iter(directions))
@@ -433,6 +440,15 @@ def aggregate_trends(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             point["conditional_count"] += 1
         if bucket["has_unresolved"]:
             point["unresolved_count"] += 1
+        if include_votes:
+            point.setdefault("votes", []).append(
+                {
+                    "institution": institution or None,
+                    "period_definition": definition,
+                    "direction": direction or "none",
+                    "opinion_ids": sorted(bucket["opinion_ids"], reverse=True),
+                }
+            )
 
     result = []
     for point in points.values():
@@ -562,7 +578,7 @@ def get_trend_points(
             cursor.close()
     if len(rows) > settings.api_max_trend_rows:
         raise QueryLimitError("趋势结果过多，请缩小查询范围", code="trend_rows_exceeded")
-    return {"source": source, "points": aggregate_trends(rows)}
+    return {"source": source, "points": aggregate_trends(rows, include_votes=True)}
 
 
 def get_evidence_source(

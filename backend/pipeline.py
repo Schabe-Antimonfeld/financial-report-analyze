@@ -35,6 +35,7 @@ from backend.errors import (
     REASON_MODEL_INVALID,
     STATUS_FAILED,
     STATUS_SAVED,
+    STATUS_SKIPPED,
     STATUS_STALE,
 )
 from backend.fallback import (
@@ -56,6 +57,7 @@ from backend.models import (
     Issue,
     RawArticle,
     RuleResult,
+    SaveResult,
     ScopeResult,
 )
 from backend.parsers import extract_blocks
@@ -68,6 +70,14 @@ LOGGER = logging.getLogger(__name__)
 MAX_ANALYZE_WORKERS = 4
 PROGRESS_WIDTH = 30
 FATAL_CODES = frozenset({"parser_unavailable", "parse_error"})
+HTML_LOGIN_SHELL = (
+    "适当性系统", "X", "忘记密码?", "登录", "快速注册>", "华融融达微信", "华融融达微博",
+    "我们的业务", "快速通道", "软件下载", "表格下载", "网上开户", "场外期权报价",
+    "CTP专栏", "模拟交易账户申请", "监控中心账单查询", "APP", "微信", "微博", "返回顶部",
+)
+HTML_ERROR_SHELLS = frozenset({
+    "web", "uh oh! 您访问的页面不存在!。 请点击按钮返回首页!",
+})
 
 
 def attachment_path(parent_path: str, href: str) -> str:
@@ -225,6 +235,27 @@ def collect_report(article: RawArticle, settings: Settings) -> _ReportSources:
     for order, block in enumerate(sources.blocks, start=1):
         block.order = order
     return sources
+
+
+def _html_skip_reason(article: RawArticle, sources: _ReportSources) -> str | None:
+    """Identify known HTML shells after all available attachments have been parsed."""
+    if article.format != "html" or sources.fatal:
+        return None
+    text = []
+    for block in sources.blocks:
+        normalized = block.normalized.strip()
+        if not normalized:
+            continue
+        if (block.raw_article_id, block.content_hash) != (article.article_id, article.content_hash):
+            return None
+        text.append(normalized)
+    if not text and any(issue.code == "body_missing" for issue in sources.issues):
+        return "body_missing"
+    if tuple(text) == HTML_LOGIN_SHELL:
+        return "html_login_page"
+    if len(text) == 1 and text[0].casefold() in HTML_ERROR_SHELLS:
+        return "html_error_page"
+    return None
 
 
 def _attach_evidence_chains(
@@ -435,6 +466,12 @@ def analyze_article(
             [part.to_dict() for part in sources.parts]
         )
         result.extraction_issues = list(sources.issues)
+        if reason := _html_skip_reason(article, sources):
+            result.issues = list(sources.issues)
+            stats["skip_reason"] = reason
+            stats["total_ms"] = round((time.perf_counter() - total_started) * 1000, 2)
+            result.save_result = SaveResult(status=STATUS_SKIPPED, error_code=reason)
+            return result
         if sources.fatal or (not sources.blocks and sources.issues):
             fatal_code = next(
                 (
@@ -686,8 +723,8 @@ def _analyze_one(
         else ("dry_run" if dry_run else STATUS_FAILED)
     )
     retryable_scopes = result.stats.get("retryable_scopes") or []
-    if save_status == STATUS_STALE:
-        status = STATUS_STALE
+    if save_status in {STATUS_STALE, STATUS_SKIPPED}:
+        status = save_status
     elif save_status == STATUS_SAVED:
         status = STATUS_PARTIAL if retryable_scopes else STATUS_SAVED
     elif dry_run:
