@@ -1,6 +1,9 @@
 """FastAPI 查询服务。
 
-四个接口对应实施手册第 5 步：观点列表、观点详情、日度趋势、证据原文。
+四个只读接口对应实施手册第 5 步：观点列表、观点详情、日度趋势、证据原文。
+管理端路由（``/admin``）单独装配，见 :mod:`backend.admin_api`：它用独立的
+``admin.token`` 做登录鉴权，负责数据录入、清洗与完整源文件下载。
+
 错误统一返回 ``{"error": 错误码, "detail": 说明}``，其中数据库不可用时为 503，
 游标或日期区间非法为 422，资源不存在为 404。
 """
@@ -17,22 +20,26 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from backend import __version__
+from backend.admin_api import create_admin_router
 from backend.api_queries import (
     OpinionFilters,
     count_reports,
     get_evidence_document,
     get_evidence_source,
     get_opinion,
+    get_query_facets,
     get_trend_points,
     list_opinions,
 )
 from backend.config import Settings, get_settings
 from backend.errors import (
+    AdminConflictError,
+    AdminValidationError,
     ArticleNotFoundError,
     BackendError,
     ConfigurationError,
@@ -109,7 +116,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(
         title="期货研报观点",
         version=__version__,
-        description="按日期、机构、品种、周期查询研报观点、证据与日度趋势。",
+        description="按日期、机构、品种、周期查询研报观点、证据与日度趋势。管理页面位于 /admin。",
     )
     if active_settings.api_cors_origins:
         app.add_middleware(
@@ -129,6 +136,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if isinstance(error, QueryLimitError):
             status_code = 413 if error.code == "source_too_large" else 422
             return _error_response(status_code, error.code, error.message)
+        if isinstance(error, AdminValidationError):
+            return _error_response(422, error.code, error.message)
+        if isinstance(error, AdminConflictError):
+            return _error_response(409, error.code, error.message)
         if isinstance(error, ArticleNotFoundError):
             return _error_response(404, error.code, error.message)
         LOGGER.error("接口处理失败：%s", error.message)
@@ -170,6 +181,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             payload["database"] = "unavailable"
             payload["error"] = error.code
         return payload
+
+    @queries.get("/meta/facets")
+    def get_meta_facets_endpoint() -> dict[str, object]:
+        """返回筛选面板下拉框需要的品种、周期与合约取值。
+
+        品种来自解析器词表，周期来自规则层的期限口径并附带库里实际条数，
+        合约没有词表，取库里实际出现过的。
+        """
+        return get_query_facets(settings=active_settings)
 
     @queries.get("/opinions")
     def list_opinions_endpoint(
@@ -285,12 +305,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             },
         )
 
+    @app.get("/", include_in_schema=False)
+    def root() -> RedirectResponse:
+        """根路径跳到管理台，避免直接访问域名时看到 404。"""
+        return RedirectResponse("/admin", status_code=307)
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon() -> RedirectResponse:
+        """浏览器默认请求的站点图标，转到管理台自带图标。"""
+        return RedirectResponse("/admin/static/favicon.svg", status_code=307)
+
     @queries.get("/evidence/{evidence_id}/document")
     def get_evidence_document_endpoint(evidence_id: int) -> Response:
-        """返回证据对应的**完整原文文件**（PDF/PNG/HTML 均为原始字节）。
+        """返回证据对应的**完整原文文件**（PDF／PNG／HTML 均为原始字节）。
 
         与 ``/source`` 的区别：``/source`` 只回证据片段（HTML 为一句摘录），
-        ``/document`` 回整个原始文件，用于"查看原文"。
+        ``/document`` 回整个原始文件，用于前端「查看原文」。
         """
         document = get_evidence_document(evidence_id, settings=active_settings)
         if document is None:
@@ -302,21 +332,25 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if document["encoding"]:
             # HTML 按文件自身编码声明，避免 GBK 页面显示成乱码
             media_type = f"{media_type}; charset={document['encoding']}"
-        suffix = document["format"]
         return Response(
             content=document["content"],
             media_type=media_type,
             headers={
-                "Content-Disposition": f'inline; filename="evidence-{evidence_id}.{suffix}"',
+                "Content-Disposition": (
+                    f'inline; filename="evidence-{evidence_id}.{document["format"]}"'
+                ),
                 "X-Content-Type-Options": "nosniff",
                 "Cache-Control": "private, no-store",
-                # 原文是爬取的不受信任内容：带文件的真实路径，便于对照 data 目录
-                "X-Evidence-Path": quote(document["relative_path"], safe="/._-"),
+                # 原文是爬取的不受信任内容：禁止脚本与表单，只渲染排版
+                "Content-Security-Policy": "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'",
+                # 带文件的真实路径与字节数，便于对照 data 目录
+                "X-Evidence-Path": quote(str(document["relative_path"]), safe="/._-"),
                 "X-Evidence-Bytes": str(document["byte_size"]),
             },
         )
 
     app.include_router(queries)
+    app.include_router(create_admin_router(active_settings))
     return app
 
 

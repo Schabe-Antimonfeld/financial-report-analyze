@@ -48,6 +48,51 @@ class FallbackSettings:
     max_response_bytes: int = 262144
     max_fragments: int = 3
     enabled: bool = False
+    provider: str = "wenhua"
+
+
+@dataclass(frozen=True)
+class AdminSettings:
+    """管理员页面配置。
+
+    ``token`` 为空时管理端接口一律返回 503，页面只显示「尚未配置」提示，
+    避免误把没有鉴权的录入接口暴露到内网。
+    """
+
+    token: str = field(default="", repr=False)
+    session_hours: int = 8
+    max_upload_bytes: int = 64 * 1024 * 1024
+    max_files_per_request: int = 20
+    page_size: int = 50
+    max_page_size: int = 200
+    audit_limit: int = 200
+
+    @property
+    def is_token_set(self) -> bool:
+        """是否已在本地配置中填写管理令牌。"""
+        return bool(self.token)
+
+
+@dataclass(frozen=True)
+class AdminSettings:
+    """管理员页面配置。
+
+    ``token`` 为空时管理端接口一律返回 503，页面只显示「尚未配置」提示，
+    避免误把没有鉴权的录入接口暴露到内网。
+    """
+
+    token: str = field(default="", repr=False)
+    session_hours: int = 8
+    max_upload_bytes: int = 64 * 1024 * 1024
+    max_files_per_request: int = 20
+    page_size: int = 50
+    max_page_size: int = 200
+    audit_limit: int = 200
+
+    @property
+    def is_token_set(self) -> bool:
+        """是否已在本地配置中填写管理令牌。"""
+        return bool(self.token)
 
 
 @dataclass(frozen=True)
@@ -70,6 +115,7 @@ class Settings:
     api_max_trend_rows: int = 20_000
     api_max_source_bytes: int = 48 * 1024 * 1024
     api_max_concurrent: int = 4
+    admin: AdminSettings = field(default_factory=AdminSettings)
 
     def attachment_limits(self) -> tuple[int, int]:
         """返回附件深度与数量的上限。
@@ -227,6 +273,7 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
     database_raw = _section(raw, "database")
     fallback_raw = _section(raw, "fallback")
     api_raw = _section(raw, "api")
+    admin_raw = _section(raw, "admin")
     database = DatabaseSettings(
         host=_text(database_raw, "host", "127.0.0.1"),
         port=_integer(database_raw, "port", 3306, minimum=1),
@@ -235,6 +282,9 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         password=_text(database_raw, "password", ""),
         connect_timeout=_integer(database_raw, "connect_timeout", 10, minimum=1),
     )
+    provider = _text(fallback_raw, "provider", "wenhua").strip().lower()
+    if provider not in {"wenhua", "openai"}:
+        raise ConfigurationError("fallback.provider 必须是 wenhua 或 openai")
     fallback = FallbackSettings(
         endpoint=_text(fallback_raw, "endpoint"),
         api_token=_text(fallback_raw, "api_token"),
@@ -247,6 +297,7 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
         ),
         max_fragments=_integer(fallback_raw, "max_fragments", 3, minimum=1),
         enabled=_boolean(fallback_raw, "enabled", False),
+        provider=provider,
     )
     return Settings(
         database=database,
@@ -271,6 +322,19 @@ def settings_from_dict(raw: dict[str, Any]) -> Settings:
             api_raw, "max_source_bytes", 48 * 1024 * 1024, minimum=1
         ),
         api_max_concurrent=_integer(api_raw, "max_concurrent", 4, minimum=1),
+        admin=AdminSettings(
+            token=_text(admin_raw, "token").strip(),
+            session_hours=_integer(admin_raw, "session_hours", 8, minimum=1),
+            max_upload_bytes=_integer(
+                admin_raw, "max_upload_bytes", 64 * 1024 * 1024, minimum=1
+            ),
+            max_files_per_request=_integer(
+                admin_raw, "max_files_per_request", 20, minimum=1
+            ),
+            page_size=_integer(admin_raw, "page_size", 50, minimum=1),
+            max_page_size=_integer(admin_raw, "max_page_size", 200, minimum=1),
+            audit_limit=_integer(admin_raw, "audit_limit", 200, minimum=1),
+        ),
     )
 
 

@@ -25,7 +25,7 @@ backend/
   api_queries.py      查询层：筛选、游标、趋势聚合、证据原文
   api.py              阶段 06：FastAPI 四个接口
   database/           001_raw.sql（参考）、002_analysis.sql
-samples/              交给 5 号的接口响应样例（列表、详情、趋势、HTML 证据）
+samples/              交给 5 号的接口响应样例（列表、详情、趋势、HTML 证据、筛选面板）
 tests/                unittest，不需要数据库
 config.example.json   本地配置模板（空密码，可提交）
 requirements.txt
@@ -112,10 +112,61 @@ python -m backend.cli api --port 8000
 
 | 方法与路径 | 说明 |
 | --- | --- |
+| `GET /meta/facets` | 筛选面板取值：品种词表、期限口径（带库内条数）、库里出现过的合约 |
 | `GET /opinions` | 日期范围、机构、品种、合约、周期及定义、方向、来源、复核状态、`cursor`、`limit` |
 | `GET /opinions/{id}` | 观点详情与全部证据；不存在返回 404 |
 | `GET /opinion-trends` | 必填 `product_id`、`period_key`、`from_date`、`to_date`；可选 `contract`、`source`、`period_definition` |
 | `GET /evidence/{id}/source` | PDF／PNG 返回文件字节，HTML 返回文本摘录与小节 |
+| `GET /evidence/{id}/document` | 证据对应的**完整原文文件**，三种格式都返回原始字节 |
+
+数据录入与清洗走独立的管理端，页面在 `/admin`，接口在 `/admin/*`，使用单独的
+`admin.token`；管理端另有 `GET /admin/evidence/{id}/file` 供管理员回查完整源文件。
+详见 [07-admin-console.md](07-admin-console.md)。
+
+### 筛选面板取值
+
+`GET /meta/facets` 一次返回三组下拉框数据（样例见
+[samples/meta_facets.json](../samples/meta_facets.json)）：
+
+```json
+{
+  "products": [
+    {"value": "cu", "label": "铜", "hint": "SHFE", "code": "CU"}
+  ],
+  "periods": [
+    {"value": "short_term", "label": "短期", "hint": "<=1w · 12 条"},
+    {"value": "unspecified", "label": "未指定", "hint": "未指定期限 · 3 条"}
+  ],
+  "contracts": [
+    {"value": "CU2404", "label": "CU2404", "hint": "5 条", "product_id": "cu"}
+  ]
+}
+```
+
+- `products` 来自规则层词表，`value` 就是 `/opinions` 的 `product_id`，`code` 是合约
+  前缀，可拼「如 RB2510」这类输入提示；
+- `periods` 是规则层期限口径，`hint` 带库里实际条数并按条数倒序，`unspecified`
+  表示未指定期限（前端可显示为「不限」）；
+- `contracts` 没有词表，只取库里出现过的（按条数倒序，最多 300 个），`product_id`
+  用于品种联动过滤；库里没有合约级观点时返回空数组。
+
+### 查看完整原文
+
+`/source` 只回证据片段（HTML 是一句摘录），需要「打开原文」时用 `GET
+/evidence/{id}/document`：
+
+- PDF／PNG 返回 `application/pdf`、`image/png`；HTML 返回
+  `text/html; charset=<探测到的编码>`，GBK 页面不会乱码；
+- 响应头带 `Content-Disposition: inline`、`X-Content-Type-Options: nosniff`、
+  `Cache-Control: private, no-store`；
+- 原文是爬取的不受信任内容，额外加 `Content-Security-Policy: sandbox`（禁止脚本、
+  表单与外链），并给出 `X-Evidence-Path`（URL 编码的相对路径）与
+  `X-Evidence-Bytes`（字节数），便于对照 `data/` 目录；
+- 超过 `api.max_source_bytes` 返回 `413 source_too_large`，证据不存在返回 `404`。
+
+数据录入与清洗走独立的管理端，页面在 `/admin`，接口在 `/admin/*`，使用单独的
+`admin.token`；需要证据对应的**完整源文件**时用 `GET /admin/evidence/{id}/file`。
+详见 [07-admin-console.md](07-admin-console.md)。
 
 在客户端终端中设置 `REPORTS_API_TOKEN` 后，可以执行以下请求。
 

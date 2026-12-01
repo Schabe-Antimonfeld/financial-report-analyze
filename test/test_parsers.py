@@ -15,7 +15,8 @@ from unittest.mock import patch
 
 import pytest
 
-from backend.models import Block, ExtractionResult, RawArticle
+from backend.models import Block, ExtractionResult, RawArticle, ReportMetadata
+from backend.parsers import extract_blocks
 from backend.parsers.html import decode_html, extract_html
 from backend.parsers.pdf import (
     PDF_LAYOUT_COMMAND,
@@ -26,6 +27,7 @@ from backend.parsers.pdf import (
 )
 from backend.parsers.png import TESSERACT_COMMAND, extract_png
 from backend.parsers.table import extract_strategy_table
+from backend.rules import extract_opinions
 
 
 def _article(content: bytes, file_format: str) -> RawArticle:
@@ -47,6 +49,34 @@ def _completed(stdout: bytes) -> subprocess.CompletedProcess[bytes]:
         stdout=stdout,
         stderr=b"",
     )
+
+
+def test_mixed_html_keeps_prose_between_sections_in_reading_order():
+    html = """<article><div><h2>铜</h2><div>库存数据</div>
+        预计<strong>铜价</strong>下周震荡。<br>留意交割。
+        <h2>铝</h2>预计铝价短期偏弱。<div><a href="/">返回首页</a></div>
+        </div></article>"""
+    blocks = extract_blocks(_article(html.encode(), "html")).blocks
+    clauses = [block for block in blocks if block.text.startswith("预计")]
+    assert [(block.text, block.heading_path[-1]) for block in clauses] == [
+        ("预计铜价下周震荡。", "铜"), ("预计铝价短期偏弱。", "铝"),
+    ]
+    scopes = extract_opinions(blocks, ReportMetadata()).scopes
+    assert {(scope.scope_id, scope.direction) for scope in scopes} == {
+        ("cu||week:next", "range"), ("al||short_term", "bearish"),
+    }
+
+
+def test_plain_table_headers_link_forecast_to_row_product():
+    html = """<article><table><tr><td>品种</td><td>分析要点</td></tr>
+        <tr><td>铜</td><td>昨日价格下跌。预计短期偏强。</td></tr>
+        <tr><td>铝</td><td>预计锌价上涨。</td></tr></table></article>"""
+    blocks = extract_blocks(_article(html.encode(), "html")).blocks
+    [scope] = extract_opinions(blocks, ReportMetadata()).scopes
+    assert (scope.scope_id, scope.direction) == ("cu||short_term", "bullish")
+    [evidence] = scope.evidence
+    assert evidence.quote == "预计短期偏强"
+    assert evidence.block_id == next(block.block_id for block in blocks if evidence.quote in block.text)
 
 
 def _pdf_xhtml() -> bytes:
@@ -87,10 +117,13 @@ def _pdf_strategy_xhtml() -> bytes:
     <block><line><word xMin="162.38" yMin="189.61664" xMax="185.06" yMax="200.65664">短期</word></line></block>
     <block><line><word xMin="197.81" yMin="189.61664" xMax="220.49" yMax="200.65664">中期</word></line></block>
     <block><line><word xMin="233.21" yMin="189.61664" xMax="255.89" yMax="200.65664">日内</word></line></block>
+    <block><line><word xMin="300" yMin="189.61664" xMax="346" yMax="200.65664">策略参考</word></line></block>
     <block><line><word xMin="92.184" yMin="224.82896" xMax="106.22" yMax="235.38896">铜</word><word xMin="106.22" yMin="224.82896" xMax="128.18" yMax="235.38896">2404</word></line></block>
     <block><line><word xMin="164.45" yMin="225.569" xMax="183.05" yMax="234.569">上涨</word></line></block>
     <block><line><word xMin="199.85" yMin="225.569" xMax="218.45" yMax="234.569">震荡</word></line></block>
-    <block><line><word xMin="222" yMin="225.569" xMax="250.97" yMax="234.569">震荡偏强</word></line></block>
+    <block><line><word xMin="235.01" yMin="219.689" xMax="253.85" yMax="228.689">震荡</word></line></block>
+    <block><line><word xMin="304" yMin="225.569" xMax="341.47" yMax="234.569">逢低做多</word></line></block>
+    <block><line><word xMin="235.01" yMin="231.449" xMax="253.85" yMax="240.449">偏强</word></line></block>
     <block><line><word xMin="92.184" yMin="252.69896" xMax="106.22" yMax="263.25896">锌</word><word xMin="106.22" yMin="252.69896" xMax="128.18" yMax="263.25896">2404</word></line></block>
     <block><line><word xMin="164.45" yMin="253.439" xMax="183.05" yMax="262.439">下跌</word></line></block>
     <block><line><word xMin="199.85" yMin="253.439" xMax="218.45" yMax="262.439">上涨</word></line></block>
@@ -397,6 +430,144 @@ def test_body_missing() -> None:
     assert result.issues[0].detail == "No readable report body"
 
 
+def test_empty_container_returns_body_missing() -> None:
+    """容器存在但抽不出正文时返回 body_missing，而不是抛异常。"""
+    source = '<html><body><div id="js_content"> <br/> </div></body></html>'
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+    assert result.blocks == []
+    assert "body_missing" in [issue.code for issue in result.issues]
+
+
+def _html_article(source: str, relative_path: str, article_id: int) -> RawArticle:
+    """构造指定相对路径的 HTML 原文。"""
+    return RawArticle(
+        article_id=article_id,
+        relative_path=relative_path,
+        content_hash=f"hash-{article_id}",
+        format="html",
+        content=source.encode("utf-8"),
+    )
+
+
+def test_attachment_relative_path() -> None:
+    """合法相对链接解析成 data/ 下的规范相对路径。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文</p>'
+        '<a href="./铜月报.PDF?download=1#page=2">下载报告</a>'
+        '<a href="/files/c.docx" download>文档</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 9))
+    assert [ref.relative_path for ref in result.attachment_refs] == [
+        "data1/20240301/铜月报.PDF",
+        "files/c.docx",
+    ]
+    assert result.issues == []
+
+
+def test_attachment_remote_rejected() -> None:
+    """远端链接保留引用但标记 attachment_remote，不给相对路径。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文</p>'
+        '<a href="https://example.com/e.png#preview">图片</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 10))
+    assert [ref.relative_path for ref in result.attachment_refs] == [None]
+    assert [issue.code for issue in result.issues] == ["attachment_remote"]
+
+
+def test_attachment_outside_root_rejected() -> None:
+    """跳出资料根的相对链接标记 attachment_outside_root。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文</p>'
+        '<a href="../../../x.pdf">越界</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 11))
+    assert [ref.relative_path for ref in result.attachment_refs] == [None]
+    assert [issue.code for issue in result.issues] == ["attachment_outside_root"]
+
+
+def test_section_span_lines_become_blocks() -> None:
+    """大越模板：section 内 span 用 <br> 分行时每行都要成为块。"""
+    source = (
+        '<html><body><div id="js_content">'
+        "<section><span>铁矿石：<br/>"
+        "1、基本面：本周港口库存继续积累；偏空<br/>"
+        "6、预期：预计本周矿价维持震荡运行。I2405：890-915区间逢高抛空，止损925。<br/>"
+        "</span></section>"
+        "</div></body></html>"
+    )
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+
+    texts = [block.text for block in result.blocks]
+    assert "铁矿石：" in texts
+    assert any("890-915" in text for text in texts)
+    assert all(block.heading_path == ["铁矿石："] for block in result.blocks[1:])
+
+def test_rowspan_zero_spans_group() -> None:
+    """rowspan=0 在所在行组内延伸，日内与短期仍能区分。"""
+    source = (
+        '<html><body><div id="js_content"><table>'
+        '<thead><tr><th rowspan="2">品种</th><th colspan="2">走势</th></tr>'
+        "<tr><th>日内</th><th>短期</th></tr></thead>"
+        "<tbody>"
+        '<tr><th rowspan="0">铜</th><td>震荡偏强</td><td>上涨</td></tr>'
+        "<tr><td>观望</td><td>回落</td></tr>"
+        "</tbody></table></div></body></html>"
+    )
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+
+    cells = {block.text: block.table for block in result.blocks if block.kind == "table_cell"}
+    assert cells["震荡偏强"]["headers"] == ["走势", "日内"]
+    assert cells["上涨"]["headers"] == ["走势", "短期"]
+    assert cells["震荡偏强"]["row_label"] == "铜"
+    assert result.issues == []
+
+
+def test_attachment_only_page_keeps_reference() -> None:
+    """只含附件链接的页面也要返回可查的附件引用与位置。"""
+    source = (
+        '<html><body><div id="js_content"><p> </p>'
+        '<a href="files/铜月报.PDF">下载报告</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 12))
+
+    assert [ref.href for ref in result.attachment_refs] == ["files/铜月报.PDF"]
+    assert result.attachment_refs[0].relative_path == "data1/20240301/files/铜月报.PDF"
+    assert result.attachment_refs[0].location["element_index"] >= 1
+
+def test_nested_leaf_div_span_has_no_duplicate() -> None:
+    """span 在叶子 div 内时只输出一次，不重复（回归）。"""
+    source = (
+        '<html><body><div id="js_content">'
+        "<span>铜：<br/>预计上涨</span>"
+        "</div></body></html>"
+    )
+    result = extract_html(_article(source.encode("utf-8"), "html"))
+
+    texts = [block.text for block in result.blocks]
+    assert texts.count("铜：") == 1
+    assert sum(1 for text in texts if "预计上涨" in text) == 1
+
+
+def test_malformed_attachment_url_keeps_body() -> None:
+    """畸形附件 URL 不应让整篇解析失败（回归）。"""
+    source = (
+        '<html><body><div id="js_content"><p>正文一段</p>'
+        '<a href="http://[bad]/x.pdf">坏链接</a>'
+        "</div></body></html>"
+    )
+    result = extract_html(_html_article(source, "data1/20240301/页.html", 13))
+
+    assert any("正文一段" in block.text for block in result.blocks)
+    assert [ref.relative_path for ref in result.attachment_refs] == [None]
+    assert "attachment_invalid" in [issue.code for issue in result.issues]
+
+
+
 def test_encoding_error_result() -> None:
     """编码失败返回 encoding_error 且不抛异常。"""
     content = b"<html><body>" + bytes([0x81]) + b"</body></html>"
@@ -484,7 +655,7 @@ def test_pdf_strategy_table_cells_and_body_are_separated() -> None:
     """PDF 策略表还原三个周期，并不再与正文行重复。"""
     with patch("backend.parsers.pdf.subprocess.run") as run:
         run.return_value = _completed(_pdf_strategy_xhtml())
-        result = extract_pdf(_article(b"%PDF-fake", "pdf"))
+        result = extract_blocks(_article(b"%PDF-fake", "pdf"))
     cells = {
         ((block.table or {})["row_label"], (block.table or {})["headers"][0]): block
         for block in result.blocks
@@ -504,7 +675,11 @@ def test_pdf_strategy_table_cells_and_body_are_separated() -> None:
     assert cells[("铜", "短期")].table["col"] == 2
     assert cells[("锌", "中期")].text == "上涨"
     paragraphs = [block.text for block in result.blocks if block.kind == "paragraph"]
-    assert paragraphs == ["后市展望", "铜价震荡上行"]
+    assert paragraphs == ["策略参考", "逢低做多", "后市展望", "铜价震荡上行"]
+    scopes = extract_opinions(result.blocks, ReportMetadata()).scopes
+    assert {scope.period_key: scope.direction for scope in scopes if scope.contract == "CU2404"} == {
+        "intraday": "bullish", "short_term": "bullish", "medium_term": "range",
+    }
 
 
 def test_pdf_scanned_page_uses_ocr_and_maps_coordinates() -> None:
@@ -816,3 +991,18 @@ def test_strategy_table_last_column_beyond_header() -> None:
     cells = _cells_by_label(table)
     assert ("铜", "日内") in cells
     assert cells[("铜", "日内")]["text"] == "震荡偏强"
+
+
+def test_strategy_table_ends_before_next_section() -> None:
+    words = _strategy_words()
+    section = [
+        {"text": "后市展望", "bbox": [56, 265, 100, 275]},
+        {"text": "正文导语", "bbox": [165, 265, 200, 275]},
+        {"text": "铁矿2405", "bbox": [92, 285, 128, 295]},
+        {"text": "预计下跌", "bbox": [164, 285, 182, 295]},
+    ]
+    table = extract_strategy_table(words + section)
+    cells = _cells_by_label(table)
+    assert {label for label, _header in cells} == {"铜", "锌"}
+    assert cells[("锌", "短期")]["text"] == "下跌"
+    assert all(id(word) not in table["consumed"] for word in section)

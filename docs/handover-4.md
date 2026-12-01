@@ -11,6 +11,7 @@
 | [samples/opinion_detail.json](samples/opinion_detail.json) | `GET /opinions/{id}` 详情与证据样例 |
 | [samples/opinion_trends.json](samples/opinion_trends.json) | `GET /opinion-trends` 日度分布样例 |
 | [samples/evidence_html.json](samples/evidence_html.json) | HTML 证据的文本摘录响应样例 |
+| [samples/meta_facets.json](samples/meta_facets.json) | `GET /meta/facets` 筛选面板取值样例（品种／周期／合约） |
 | [06-python-batch-api.md](06-python-batch-api.md) 的「接口」章节 | 参数、分页游标、错误码、统计口径、Vite 代理说明 |
 | 服务地址 `http://127.0.0.1:8000/docs` | 联调时在线查看真实字段 |
 

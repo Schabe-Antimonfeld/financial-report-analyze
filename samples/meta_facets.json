@@ -1,0 +1,456 @@
+{
+  "products": [
+    {
+      "value": "cu",
+      "label": "铜",
+      "hint": "SHFE",
+      "code": "CU"
+    },
+    {
+      "value": "al",
+      "label": "铝",
+      "hint": "SHFE",
+      "code": "AL"
+    },
+    {
+      "value": "ao",
+      "label": "氧化铝",
+      "hint": "SHFE",
+      "code": "AO"
+    },
+    {
+      "value": "zn",
+      "label": "锌",
+      "hint": "SHFE",
+      "code": "ZN"
+    },
+    {
+      "value": "pb",
+      "label": "铅",
+      "hint": "SHFE",
+      "code": "PB"
+    },
+    {
+      "value": "ni",
+      "label": "镍",
+      "hint": "SHFE",
+      "code": "NI"
+    },
+    {
+      "value": "sn",
+      "label": "锡",
+      "hint": "SHFE",
+      "code": "SN"
+    },
+    {
+      "value": "au",
+      "label": "黄金",
+      "hint": "SHFE",
+      "code": "AU"
+    },
+    {
+      "value": "ag",
+      "label": "白银",
+      "hint": "SHFE",
+      "code": "AG"
+    },
+    {
+      "value": "rb",
+      "label": "螺纹钢",
+      "hint": "SHFE",
+      "code": "RB"
+    },
+    {
+      "value": "hc",
+      "label": "热卷",
+      "hint": "SHFE",
+      "code": "HC"
+    },
+    {
+      "value": "ss",
+      "label": "不锈钢",
+      "hint": "SHFE",
+      "code": "SS"
+    },
+    {
+      "value": "bu",
+      "label": "沥青",
+      "hint": "SHFE",
+      "code": "BU"
+    },
+    {
+      "value": "fu",
+      "label": "燃料油",
+      "hint": "SHFE",
+      "code": "FU"
+    },
+    {
+      "value": "lu",
+      "label": "低硫燃料油",
+      "hint": "INE",
+      "code": "LU"
+    },
+    {
+      "value": "sp",
+      "label": "纸浆",
+      "hint": "SHFE",
+      "code": "SP"
+    },
+    {
+      "value": "ru",
+      "label": "天然橡胶",
+      "hint": "SHFE",
+      "code": "RU"
+    },
+    {
+      "value": "br",
+      "label": "丁二烯橡胶",
+      "hint": "SHFE",
+      "code": "BR"
+    },
+    {
+      "value": "sc",
+      "label": "原油",
+      "hint": "INE",
+      "code": "SC"
+    },
+    {
+      "value": "nr",
+      "label": "20号胶",
+      "hint": "INE",
+      "code": "NR"
+    },
+    {
+      "value": "bc",
+      "label": "国际铜",
+      "hint": "INE",
+      "code": "BC"
+    },
+    {
+      "value": "iron_ore",
+      "label": "铁矿石",
+      "hint": "DCE",
+      "code": "I"
+    },
+    {
+      "value": "j",
+      "label": "焦炭",
+      "hint": "DCE",
+      "code": "J"
+    },
+    {
+      "value": "jm",
+      "label": "焦煤",
+      "hint": "DCE",
+      "code": "JM"
+    },
+    {
+      "value": "a",
+      "label": "豆一",
+      "hint": "DCE",
+      "code": "A"
+    },
+    {
+      "value": "b",
+      "label": "豆二",
+      "hint": "DCE",
+      "code": "B"
+    },
+    {
+      "value": "m",
+      "label": "豆粕",
+      "hint": "DCE",
+      "code": "M"
+    },
+    {
+      "value": "y",
+      "label": "豆油",
+      "hint": "DCE",
+      "code": "Y"
+    },
+    {
+      "value": "p",
+      "label": "棕榈油",
+      "hint": "DCE",
+      "code": "P"
+    },
+    {
+      "value": "c",
+      "label": "玉米",
+      "hint": "DCE",
+      "code": "C"
+    },
+    {
+      "value": "cs",
+      "label": "玉米淀粉",
+      "hint": "DCE",
+      "code": "CS"
+    },
+    {
+      "value": "lh",
+      "label": "生猪",
+      "hint": "DCE",
+      "code": "LH"
+    },
+    {
+      "value": "jd",
+      "label": "鸡蛋",
+      "hint": "DCE",
+      "code": "JD"
+    },
+    {
+      "value": "eg",
+      "label": "乙二醇",
+      "hint": "DCE",
+      "code": "EG"
+    },
+    {
+      "value": "pp",
+      "label": "聚丙烯",
+      "hint": "DCE",
+      "code": "PP"
+    },
+    {
+      "value": "l",
+      "label": "聚乙烯",
+      "hint": "DCE",
+      "code": "L"
+    },
+    {
+      "value": "v",
+      "label": "聚氯乙烯",
+      "hint": "DCE",
+      "code": "V"
+    },
+    {
+      "value": "eb",
+      "label": "苯乙烯",
+      "hint": "DCE",
+      "code": "EB"
+    },
+    {
+      "value": "pg",
+      "label": "液化石油气",
+      "hint": "DCE",
+      "code": "PG"
+    },
+    {
+      "value": "ma",
+      "label": "甲醇",
+      "hint": "CZCE",
+      "code": "MA"
+    },
+    {
+      "value": "ta",
+      "label": "PTA",
+      "hint": "CZCE",
+      "code": "TA"
+    },
+    {
+      "value": "sr",
+      "label": "白糖",
+      "hint": "CZCE",
+      "code": "SR"
+    },
+    {
+      "value": "cf",
+      "label": "棉花",
+      "hint": "CZCE",
+      "code": "CF"
+    },
+    {
+      "value": "oi",
+      "label": "菜油",
+      "hint": "CZCE",
+      "code": "OI"
+    },
+    {
+      "value": "rm",
+      "label": "菜粕",
+      "hint": "CZCE",
+      "code": "RM"
+    },
+    {
+      "value": "fg",
+      "label": "玻璃",
+      "hint": "CZCE",
+      "code": "FG"
+    },
+    {
+      "value": "zc",
+      "label": "动力煤",
+      "hint": "CZCE",
+      "code": "ZC"
+    },
+    {
+      "value": "sh",
+      "label": "烧碱",
+      "hint": "CZCE",
+      "code": "SH"
+    },
+    {
+      "value": "px",
+      "label": "对二甲苯",
+      "hint": "CZCE",
+      "code": "PX"
+    },
+    {
+      "value": "ec",
+      "label": "集运指数（欧线）",
+      "hint": "INE",
+      "code": "EC"
+    },
+    {
+      "value": "sa",
+      "label": "纯碱",
+      "hint": "CZCE",
+      "code": "SA"
+    },
+    {
+      "value": "ur",
+      "label": "尿素",
+      "hint": "CZCE",
+      "code": "UR"
+    },
+    {
+      "value": "ap",
+      "label": "苹果",
+      "hint": "CZCE",
+      "code": "AP"
+    },
+    {
+      "value": "cj",
+      "label": "红枣",
+      "hint": "CZCE",
+      "code": "CJ"
+    },
+    {
+      "value": "pk",
+      "label": "花生",
+      "hint": "CZCE",
+      "code": "PK"
+    },
+    {
+      "value": "pf",
+      "label": "短纤",
+      "hint": "CZCE",
+      "code": "PF"
+    },
+    {
+      "value": "sm",
+      "label": "锰硅",
+      "hint": "CZCE",
+      "code": "SM"
+    },
+    {
+      "value": "sf",
+      "label": "硅铁",
+      "hint": "CZCE",
+      "code": "SF"
+    },
+    {
+      "value": "si",
+      "label": "工业硅",
+      "hint": "GFEX",
+      "code": "SI"
+    },
+    {
+      "value": "lc",
+      "label": "碳酸锂",
+      "hint": "GFEX",
+      "code": "LC"
+    },
+    {
+      "value": "ps",
+      "label": "多晶硅",
+      "hint": "GFEX",
+      "code": "PS"
+    },
+    {
+      "value": "if",
+      "label": "沪深300股指",
+      "hint": "CFFEX",
+      "code": "IF"
+    },
+    {
+      "value": "ih",
+      "label": "上证50股指",
+      "hint": "CFFEX",
+      "code": "IH"
+    },
+    {
+      "value": "ic",
+      "label": "中证500股指",
+      "hint": "CFFEX",
+      "code": "IC"
+    },
+    {
+      "value": "im",
+      "label": "中证1000股指",
+      "hint": "CFFEX",
+      "code": "IM"
+    },
+    {
+      "value": "t",
+      "label": "十年国债",
+      "hint": "CFFEX",
+      "code": "T"
+    },
+    {
+      "value": "tf",
+      "label": "五年国债",
+      "hint": "CFFEX",
+      "code": "TF"
+    },
+    {
+      "value": "ts",
+      "label": "两年国债",
+      "hint": "CFFEX",
+      "code": "TS"
+    },
+    {
+      "value": "tl",
+      "label": "三十年国债",
+      "hint": "CFFEX",
+      "code": "TL"
+    }
+  ],
+  "periods": [
+    {
+      "value": "unspecified",
+      "label": "未指定",
+      "hint": "未指定期限 · 51 条"
+    },
+    {
+      "value": "short_term",
+      "label": "短期",
+      "hint": "<=1w · 4 条"
+    },
+    {
+      "value": "long_term",
+      "label": "长期",
+      "hint": ">1mo · 2 条"
+    },
+    {
+      "value": "intraday",
+      "label": "日内",
+      "hint": "当天 · 0 条"
+    },
+    {
+      "value": "medium_term",
+      "label": "中期",
+      "hint": "2w-1mo · 0 条"
+    },
+    {
+      "value": "week:this",
+      "label": "本周",
+      "hint": "本周 · 0 条"
+    },
+    {
+      "value": "week:next",
+      "label": "下周",
+      "hint": "下周 · 0 条"
+    }
+  ],
+  "contracts": []
+}

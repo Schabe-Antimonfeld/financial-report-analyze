@@ -9,11 +9,13 @@ import unittest
 from threading import Event
 from unittest.mock import patch
 
-from backend.config import FallbackSettings, Settings
+from backend.config import FallbackSettings, Settings, settings_from_dict
+from backend.errors import ConfigurationError
 from backend.fallback import (
     build_prompt,
     infer_direction,
     plan_fallback,
+    plan_report_fallback,
     read_sse,
     sse_events,
     validate_model_json,
@@ -128,6 +130,14 @@ class ValidateModelJsonTest(unittest.TestCase):
                 self.fragments,
             )
         self.assertEqual(str(context.exception), "invalid_evidence")
+
+    def test_single_evidence_object_is_normalized(self) -> None:
+        """模型把唯一一条证据写成对象时按数组处理。"""
+        wrapped = dict(self.valid, evidence=self.valid["evidence"][0])
+        result = validate_model_json(
+            json.dumps(wrapped, ensure_ascii=False), "cu||short_term", self.fragments
+        )
+        self.assertEqual(result["evidence"], self.valid["evidence"])
 
     def test_scope_mismatch_is_rejected(self) -> None:
         """范围编号必须完全一致。"""
@@ -329,10 +339,20 @@ class InferDirectionTest(unittest.TestCase):
         with patch("backend.fallback.http.client.HTTPSConnection") as connect:
             response = connect.return_value.getresponse.return_value.__enter__.return_value
             response.status = 200
-            response.read1.side_effect = io.BytesIO(b": " + b"x" * 2000 + b"\n\n").read1
+            response.read1.side_effect = io.BytesIO(b": " + b"x" * 20000 + b"\n\n").read1
             result = infer_direction(self.task, settings=self.model_settings(max_response_bytes=1024))
         self.assertEqual(result.error_code, "response_too_large")
-        self.assertFalse(result.retryable)
+        self.assertTrue(result.retryable)
+
+    def test_model_text_still_has_its_own_response_limit(self):
+        event = {"choices": [{"delta": {"content": "x" * 1025}, "finish_reason": "stop"}]}
+        data = ("data: " + json.dumps(event) + "\n\n").encode()
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read1.side_effect = io.BytesIO(data).read1
+            result = infer_direction(self.task, settings=self.model_settings(max_response_bytes=1024))
+        self.assertEqual(result.error_code, "response_too_large")
 
     def test_response_deadline_interrupts_wait_for_headers(self):
         stopped = Event()
@@ -357,13 +377,146 @@ class InferDirectionTest(unittest.TestCase):
             "evidence": [], "inference_reason": "Insufficient evidence.",
         })
         event = {"choices": [{"delta": {"content": content}, "finish_reason": "stop"}]}
-        data = ("data: " + json.dumps(event) + "\r\n\r\n").encode("utf-8")
+        data = b": " + b"x" * 2000 + b"\n\n" + (
+            "data: " + json.dumps(event) + "\r\n\r\n"
+        ).encode("utf-8")
         with patch("backend.fallback.http.client.HTTPSConnection") as connect:
-            response = connect.return_value.getresponse.return_value.__enter__.return_value
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
             response.status = 200
             response.read1.side_effect = io.BytesIO(data).read1
-            result = infer_direction(self.task, settings=self.model_settings())
+            result = infer_direction(self.task, settings=self.model_settings(max_response_bytes=1024))
+            request = connection.request.call_args
+            self.assertEqual(json.loads(request.kwargs["body"]), {"content": build_prompt(self.task)})
+            self.assertNotIn("Authorization", request.kwargs["headers"])
         self.assertEqual(result.status, "abstained")
+
+    def test_openai_chat_completions_uses_configured_or_default_endpoint(self):
+        content = json.dumps({
+            "scope_id": self.task.scope_id, "direction": None,
+            "evidence": [], "inference_reason": "Insufficient evidence.",
+        })
+        choices = [
+            {"delta": {"role": "assistant"}, "finish_reason": None},
+            {"delta": {"content": content}, "finish_reason": None},
+            {"delta": {}, "finish_reason": "stop"},
+        ]
+        data = "".join(
+            "data: " + json.dumps({"choices": [choice]}) + "\n\n" for choice in choices
+        ) + "data: [DONE]\n\n"
+        for endpoint, host, path in [
+            ("", "api.openai.com", "/v1/chat/completions"),
+            ("https://model.example/custom/chat/completions", "model.example", "/custom/chat/completions"),
+        ]:
+            with self.subTest(endpoint=endpoint), patch("backend.fallback.http.client.HTTPSConnection") as connect:
+                connection = connect.return_value
+                response = connection.getresponse.return_value.__enter__.return_value
+                response.status = 200
+                response.read1.side_effect = io.BytesIO(data.encode()).read1
+                settings = settings_from_dict({"fallback": {
+                    "provider": "openai", "endpoint": endpoint, "enabled": True,
+                    "model_id": "gpt-4.1-mini", "api_token": "test-token",
+                }})
+                result = infer_direction(self.task, settings=settings)
+                self.assertEqual(result.status, "abstained")
+                connect.assert_called_once_with(host, None, timeout=10.0)
+                request = connection.request.call_args
+                self.assertEqual(request.args, ("POST", path))
+                self.assertEqual(request.kwargs["headers"]["Authorization"], "Bearer test-token")
+                self.assertEqual(json.loads(request.kwargs["body"]), {
+                    "model": "gpt-4.1-mini", "stream": True,
+                    "messages": [{"role": "user", "content": build_prompt(self.task)}],
+                })
+
+    def test_invalid_provider_and_missing_openai_model_are_rejected(self):
+        with self.assertRaises(ConfigurationError):
+            settings_from_dict({"fallback": {"provider": "unsupported"}})
+        settings = settings_from_dict({"fallback": {"provider": "openai", "enabled": True}})
+        with patch("backend.fallback.http.client.HTTPSConnection") as connect:
+            result = infer_direction(self.task, settings=settings)
+        self.assertEqual(result.error_code, "configuration_error")
+        connect.assert_not_called()
+
+    def test_report_keeps_valid_opinion_alongside_invalid_targets_and_quotes(self):
+        task = plan_report_fallback(RuleResult(scopes=[]), [make_block("b1", "铜价预计走高")])
+        valid = {
+            "product_id": "cu", "contract": None, "period_key": "unspecified",
+            "direction": "bullish", "inference_reason": "铜价预计走高",
+            "evidence": [{"block_id": "f-001", "quote": "铜价预计走高"}],
+        }
+        bad_target = {**valid, "product_id": "al"}
+        bad_quote = {**valid, "evidence": [{"block_id": "f-001", "quote": "不存在的引文"}]}
+        result = infer_direction(task, settings=Settings(), completion=lambda _: json.dumps({
+            "scope_id": task.scope_id, "opinions": [bad_target, valid, bad_quote],
+        }))
+        self.assertEqual(result.status, "inferred")
+        self.assertEqual([scope.scope_id for scope in result.opinions], ["cu||unspecified"])
+        self.assertEqual(result.validated["opinions"], [valid])
+
+    def test_report_accepts_single_evidence_object(self):
+        """报告兜底把单条证据对象按数组接受，而不是整篇作废。"""
+        task = plan_report_fallback(RuleResult(scopes=[]), [make_block("b1", "铜价预计走高")])
+        opinion = {
+            "product_id": "cu", "contract": None, "period_key": "unspecified",
+            "direction": "bullish", "inference_reason": "铜价预计走高",
+            "evidence": {"block_id": "f-001", "quote": "铜价预计走高"},
+        }
+        result = infer_direction(task, settings=Settings(), completion=lambda _: json.dumps({
+            "scope_id": task.scope_id, "opinions": [opinion],
+        }))
+        self.assertEqual(result.status, "inferred")
+        self.assertEqual([scope.scope_id for scope in result.opinions], ["cu||unspecified"])
+        self.assertEqual(result.opinions[0].evidence[0].block_id, "b1")
+
+    def test_report_accepts_product_code_in_quote(self):
+        """报告引文里的品种代码可以证明品种归属。"""
+        task = plan_report_fallback(
+            RuleResult(scopes=[]), [make_block("b1", "BR中性。丁二烯价格高位持稳运行。")]
+        )
+        opinion = {
+            "product_id": "br", "contract": None, "period_key": "unspecified",
+            "direction": "range", "inference_reason": "BR中性",
+            "evidence": [{"block_id": "f-001", "quote": "BR中性。"}],
+        }
+        result = infer_direction(task, settings=Settings(), completion=lambda _: json.dumps({
+            "scope_id": task.scope_id, "opinions": [opinion],
+        }))
+        self.assertEqual(result.status, "inferred")
+        self.assertEqual([scope.scope_id for scope in result.opinions], ["br||unspecified"])
+
+    def test_report_treats_shorthand_contract_as_null(self):
+        """只有月份的简写合约按 null 保留品种级观点。"""
+        task = plan_report_fallback(
+            RuleResult(scopes=[]), [make_block("b1", "铁矿石05合约预计偏弱。")]
+        )
+        opinion = {
+            "product_id": "iron_ore", "contract": "05合约", "period_key": "short_term",
+            "direction": "bearish", "inference_reason": "铁矿石偏弱",
+            "evidence": [{"block_id": "f-001", "quote": "铁矿石05合约预计偏弱。"}],
+        }
+        result = infer_direction(task, settings=Settings(), completion=lambda _: json.dumps({
+            "scope_id": task.scope_id, "opinions": [opinion],
+        }))
+        self.assertEqual(result.status, "inferred")
+        self.assertEqual(
+            [scope.scope_id for scope in result.opinions], ["iron_ore||short_term"]
+        )
+
+    def test_report_rejects_contract_of_other_product(self):
+        """能解析但属于其他品种的合约仍然拒绝。"""
+        task = plan_report_fallback(
+            RuleResult(scopes=[]), [make_block("b1", "苹果价格预计走弱。")]
+        )
+        opinion = {
+            "product_id": "ap", "contract": "CU2405", "period_key": "unspecified",
+            "direction": "bearish", "inference_reason": "苹果走弱",
+            "evidence": [{"block_id": "f-001", "quote": "苹果价格预计走弱。"}],
+        }
+        result = infer_direction(task, settings=Settings(), completion=lambda _: json.dumps({
+            "scope_id": task.scope_id, "opinions": [opinion],
+        }))
+        self.assertEqual(result.status, "invalid")
+        self.assertEqual(result.error_code, "invalid_report_target")
 
 
 if __name__ == "__main__":

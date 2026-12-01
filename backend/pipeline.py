@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import posixpath
+import sys
 import time
 from collections import deque
 from collections.abc import Iterable
@@ -37,10 +38,13 @@ from backend.errors import (
     STATUS_STALE,
 )
 from backend.fallback import (
+    REPORT_SCOPE,
+    ReportFallbackResult,
     build_fallback_result,
     choose_fragments,
     infer_direction,
     plan_fallback,
+    plan_report_fallback,
 )
 from backend.models import (
     AnalysisResult,
@@ -62,6 +66,7 @@ from backend.textutil import sha256_hex, canonical_json
 LOGGER = logging.getLogger(__name__)
 
 MAX_ANALYZE_WORKERS = 4
+PROGRESS_WIDTH = 30
 FATAL_CODES = frozenset({"parser_unavailable", "parse_error"})
 
 
@@ -291,7 +296,7 @@ def _run_fallback(
     started = time.perf_counter()
     for task in tasks:
         scope = scopes.get(task.scope_id)
-        if scope is None:
+        if scope is None and task.scope_id != REPORT_SCOPE:
             continue
         cached_row = find_cached_model_attempt(
             result.article_id,
@@ -306,14 +311,20 @@ def _run_fallback(
             cached_result = build_fallback_result(
                 task, cached_row["validated_result"] or {}
             )
-            _merge_fallback(scope, cached_result)
+            _merge_task(scopes, scope, cached_result)
             continue
 
         fallback_result = infer_direction(
             task, settings=settings, completion=completion
         )
         model_calls += 1
-        _merge_fallback(scope, fallback_result)
+        if fallback_result.status == "invalid" and fallback_result.error_code == "response_too_large":
+            LOGGER.warning("模型响应超限，重试一次：scope_id=%s", task.scope_id)
+            fallback_result = infer_direction(
+                task, settings=settings, completion=completion
+            )
+            model_calls += 1
+        _merge_task(scopes, scope, fallback_result)
         if fallback_result.retryable:
             retryable.append(task.scope_id)
         if result.attempt_id is not None:
@@ -326,7 +337,9 @@ def _run_fallback(
                 status=fallback_result.status,
                 error_code=fallback_result.error_code,
                 validated_result=(
-                    {
+                    fallback_result.validated
+                    if isinstance(fallback_result, ReportFallbackResult)
+                    else {
                         "scope_id": fallback_result.scope_id,
                         "direction": fallback_result.direction,
                         "evidence": fallback_result.evidence,
@@ -337,10 +350,26 @@ def _run_fallback(
                 ),
                 settings=settings,
             )
+    rule_result.scopes[:] = scopes.values()
     stats["model_calls"] = model_calls
     stats["model_cache_hits"] = cached
     stats["retryable_scopes"] = retryable
     stats["fallback_ms"] = round((time.perf_counter() - started) * 1000, 2)
+
+
+def _merge_task(
+    scopes: dict[str, ScopeResult], scope: ScopeResult | None, result: FallbackResult,
+) -> None:
+    if scope is not None:
+        _merge_fallback(scope, result)
+    elif isinstance(result, ReportFallbackResult):
+        for opinion in result.opinions:
+            previous = scopes.get(opinion.scope_id)
+            if previous is None or (
+                previous.direction is None and previous.statement_type == "none"
+                and previous.review_state != "review"
+            ):
+                scopes[opinion.scope_id] = opinion
 
 
 def _fallback_input_hash(article: RawArticle) -> str:
@@ -437,6 +466,11 @@ def analyze_article(
         tasks = plan_fallback(
             rule_result, max_fragments=settings.fallback.max_fragments
         )
+        report_task = plan_report_fallback(
+            rule_result, sources.blocks, max_fragments=settings.fallback.max_fragments,
+        )
+        if report_task is not None:
+            tasks.append(report_task)
         result.metadata = metadata
         result.scopes = rule_result.scopes
         result.issues = list(rule_result.issues) + list(sources.issues)
@@ -451,7 +485,9 @@ def analyze_article(
 
         if tasks:
             _run_fallback(result, rule_result, tasks, settings, stats, completion)
+            _attach_evidence_chains(rule_result.scopes, sources.chains)
         result.scopes = rule_result.scopes
+        stats["scope_count"] = len(result.scopes)
 
         save_started = time.perf_counter()
         save_result = save_opinions(result, settings=settings)
@@ -516,12 +552,49 @@ def _record_failure(
         LOGGER.exception("记录分析失败原因时出错：article_id=%s", article.article_id)
 
 
+def _format_duration(seconds: float) -> str:
+    """把秒数格式化为 ``mm:ss`` 或 ``hh:mm:ss``。
+
+    :param seconds: 秒数。
+    :return: 时长文本。
+    """
+    total = max(0, int(seconds))
+    minutes, secs = divmod(total, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours:02d}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
+
+
+def _render_progress(done: int, total: int, failed: int, started: float) -> None:
+    """向标准错误写一行进度，完成后换行。
+
+    :param done: 已完成篇数。
+    :param total: 总篇数。
+    :param failed: 已失败篇数。
+    :param started: 开始时间戳。
+    """
+    elapsed = time.perf_counter() - started
+    ratio = done / total if total else 1.0
+    filled = int(ratio * PROGRESS_WIDTH)
+    remaining = elapsed / done * (total - done) if done else 0.0
+    sys.stderr.write(
+        f"\r[{'#' * filled}{'-' * (PROGRESS_WIDTH - filled)}] {done}/{total} "
+        f"{ratio * 100:5.1f}% failed={failed} "
+        f"elapsed={_format_duration(elapsed)} eta={_format_duration(remaining)}"
+    )
+    if done >= total:
+        sys.stderr.write("\n")
+    sys.stderr.flush()
+
+
 def analyze_articles(
     article_ids: Iterable[int],
     *,
     dry_run: bool = False,
     settings: Settings | None = None,
     workers: int | None = None,
+    progress: bool | None = None,
 ) -> list[dict[str, Any]]:
     """批量分析，单篇失败不阻断其他文章。
 
@@ -529,18 +602,30 @@ def analyze_articles(
     :param dry_run: 预览模式。
     :param settings: 运行配置。
     :param workers: 并发线程数，上限 4，默认取配置。
+    :param progress: 是否在标准错误显示进度条，``None`` 时在终端且多篇才显示。
     :return: 每篇的汇总记录。
     """
     settings = settings or get_settings()
     limit = workers if workers is not None else settings.analyze_workers
     limit = max(1, min(limit, MAX_ANALYZE_WORKERS))
     ordered_ids = list(article_ids)
-    if limit == 1:
-        return [
-            _analyze_one(article_id, dry_run=dry_run, settings=settings)
-            for article_id in ordered_ids
-        ]
+    total = len(ordered_ids)
+    show_progress = progress if progress is not None else (
+        total > 1 and sys.stderr.isatty()
+    )
     reports: dict[int, dict[str, Any]] = {}
+    failed = 0
+    started = time.perf_counter()
+    if limit == 1:
+        for index, article_id in enumerate(ordered_ids, start=1):
+            reports[article_id] = _analyze_one(
+                article_id, dry_run=dry_run, settings=settings
+            )
+            if reports[article_id].get("status") in {STATUS_FAILED, STATUS_STALE}:
+                failed += 1
+            if show_progress:
+                _render_progress(index, total, failed, started)
+        return [reports[article_id] for article_id in ordered_ids]
     with ThreadPoolExecutor(max_workers=limit) as pool:
         futures = {
             pool.submit(
@@ -559,6 +644,10 @@ def analyze_articles(
                     "error_code": getattr(error, "code", "unexpected_error"),
                     "model_calls": 0,
                 }
+            if reports[article_id].get("status") in {STATUS_FAILED, STATUS_STALE}:
+                failed += 1
+            if show_progress:
+                _render_progress(len(reports), total, failed, started)
     return [reports[article_id] for article_id in ordered_ids]
 
 

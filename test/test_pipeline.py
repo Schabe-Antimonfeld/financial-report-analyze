@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
+import json
 import unittest
 from unittest import mock
 
@@ -9,12 +12,15 @@ from backend import pipeline
 from backend.config import Settings
 from backend.errors import AttachmentPathError
 from backend.models import (
+    AnalysisResult,
     AttachmentRef,
     Block,
     Evidence,
     ExtractionResult,
     FallbackResult,
     RawArticle,
+    RuleResult,
+    SaveResult,
     ScopeResult,
 )
 
@@ -316,6 +322,177 @@ class MergeFallbackTest(unittest.TestCase):
         )
         self.assertEqual(scope.reason_code, "model_error:timeout")
         self.assertIsNone(scope.direction)
+
+
+class ReportFallbackTest(unittest.TestCase):
+    def setUp(self):
+        self.block = make_block("forecast", "铜价可能重心上移，铝价维持震荡。")
+        article = RawArticle(
+            article_id=1, relative_path="data1/report.html", content_hash="a" * 64,
+            format="html", content=b"<html></html>",
+        )
+        for name, value in {
+            "load_article": article,
+            "extract_blocks": ExtractionResult(blocks=[self.block]),
+            "begin_attempt": 1,
+            "find_cached_model_attempt": None,
+            "record_model_attempt": None,
+            "save_opinions": SaveResult(status="saved", attempt_id=1),
+        }.items():
+            patch = mock.patch.object(pipeline, name, return_value=value)
+            setattr(self, name, patch.start())
+            self.addCleanup(patch.stop)
+
+    def response(self, prompt, *, copper_quote="铜价可能重心上移"):
+        payload = json.loads(prompt.splitlines()[-1])
+        if payload["scope_id"] != pipeline.REPORT_SCOPE:
+            return json.dumps({
+                "scope_id": payload["scope_id"], "direction": "bearish",
+                "evidence": [{"block_id": "f-001", "quote": copper_quote}],
+                "inference_reason": "Scoped result",
+            })
+        return json.dumps({
+            "scope_id": payload["scope_id"],
+            "opinions": [
+                {"product_id": product, "contract": None, "period_key": "unspecified",
+                 "direction": direction, "inference_reason": "Report result",
+                 "evidence": [{"block_id": "f-001", "quote": quote}]}
+                for product, direction, quote in [
+                    ("cu", "bullish", copper_quote), ("al", "range", "铝价维持震荡"),
+                ]
+            ],
+        })
+
+    def analyze(self, scopes, completion, *, dry_run=False):
+        with mock.patch.object(pipeline, "extract_opinions", return_value=RuleResult(scopes=scopes)):
+            return pipeline.analyze_article(
+                1, settings=Settings(), completion=completion, dry_run=dry_run,
+            )
+
+    def test_zero_direction_plans_and_saves_report_opinions(self):
+        completion = mock.Mock(side_effect=self.response)
+        preview = self.analyze([], completion, dry_run=True)
+        self.assertEqual([task.scope_id for task in preview.fallback_tasks], [pipeline.REPORT_SCOPE])
+        completion.assert_not_called()
+        self.save_opinions.assert_not_called()
+        result = self.analyze([], completion)
+        completion.assert_called_once()
+        self.assertEqual(
+            [(scope.product_id, scope.direction, scope.source) for scope in result.scopes],
+            [("cu", "bullish", "llm"), ("al", "range", "llm")],
+        )
+        self.assertEqual(result.scopes[0].evidence[0].block_id, "forecast")
+        cached = self.record_model_attempt.call_args.kwargs["validated_result"]
+        self.find_cached_model_attempt.return_value = {"validated_result": cached}
+        replay = self.analyze([], completion)
+        completion.assert_called_once()
+        self.assertEqual(replay.scopes, result.scopes)
+
+    def test_report_task_preserves_existing_scoped_result(self):
+        scoped = ScopeResult(
+            "cu||unspecified", "cu", None, "unspecified", target_reliable=True,
+            reason_code="no_explicit_view", fallback_blocks=[self.block],
+        )
+        completion = mock.Mock(side_effect=self.response)
+        result = self.analyze([scoped], completion)
+        self.assertEqual(completion.call_count, 2)
+        self.assertEqual([(scope.product_id, scope.direction) for scope in result.scopes],
+                         [("cu", "bearish"), ("al", "range")])
+
+    def test_rule_direction_skips_report_task_but_keeps_scoped_task(self):
+        rule = ScopeResult("al||unspecified", "al", None, "unspecified", direction="range")
+        scoped = ScopeResult(
+            "cu||unspecified", "cu", None, "unspecified", target_reliable=True,
+            reason_code="no_explicit_view", fallback_blocks=[self.block],
+        )
+        completion = mock.Mock(side_effect=self.response)
+        result = self.analyze([rule, scoped], completion)
+        completion.assert_called_once()
+        self.assertEqual([task.scope_id for task in result.fallback_tasks], [scoped.scope_id])
+
+    def test_report_rejects_unverifiable_quotes(self):
+        result = self.analyze([], lambda prompt: self.response(prompt, copper_quote="绝对上涨"))
+        self.assertEqual([scope.product_id for scope in result.scopes], ["al"])
+        attempt = self.record_model_attempt.call_args.kwargs
+        self.assertEqual(attempt["status"], "inferred")
+        self.assertEqual(
+            [item["product_id"] for item in attempt["validated_result"]["opinions"]], ["al"],
+        )
+
+
+class FallbackRetryTest(unittest.TestCase):
+    """模型响应超限时重试一次。"""
+
+    def test_response_too_large_is_retried_once(self):
+        """第一次超限、第二次成功时采用第二次结果。"""
+        block = make_block("b-0001", "铜库存下降。")
+        scope = ScopeResult(
+            "cu||short_term", "cu", None, "short_term",
+            statement_type="none", review_state="unresolved",
+            reason_code="no_explicit_view", target_reliable=True,
+            fallback_blocks=[block],
+        )
+        rule_result = RuleResult(scopes=[scope])
+        task = pipeline.plan_fallback(rule_result)[0]
+        failure = FallbackResult(
+            scope_id=scope.scope_id,
+            status="invalid",
+            error_code="response_too_large",
+            retryable=True,
+        )
+        success = FallbackResult(
+            scope_id=scope.scope_id,
+            status="inferred",
+            direction="bullish",
+        )
+        stats: dict[str, object] = {}
+        with (
+            mock.patch.object(
+                pipeline, "find_cached_model_attempt", return_value=None
+            ),
+            mock.patch.object(
+                pipeline, "infer_direction", side_effect=[failure, success]
+            ) as infer,
+        ):
+            pipeline._run_fallback(
+                AnalysisResult(article_id=1),
+                rule_result,
+                [task],
+                Settings(),
+                stats,
+            )
+        self.assertEqual(infer.call_count, 2)
+        self.assertEqual(stats["model_calls"], 2)
+        self.assertEqual(rule_result.scopes[0].direction, "bullish")
+
+
+class ProgressTest(unittest.TestCase):
+    """批量分析的进度条。"""
+
+    def test_progress_is_written_to_stderr(self):
+        """进度写入标准错误，不占用标准输出的 JSON。"""
+        summaries = {
+            1: {"article_id": 1, "status": "saved"},
+            2: {"article_id": 2, "status": "failed"},
+        }
+
+        def fake_analyze(article_id: int, **_: object) -> dict[str, object]:
+            """按文章 ID 返回预置汇总。"""
+            return summaries[article_id]
+
+        with (
+            mock.patch.object(pipeline, "_analyze_one", side_effect=fake_analyze),
+            contextlib.redirect_stderr(io.StringIO()) as stderr,
+        ):
+            result = pipeline.analyze_articles(
+                [1, 2], settings=Settings(), workers=1, progress=True
+            )
+        text = stderr.getvalue()
+        self.assertEqual([item["article_id"] for item in result], [1, 2])
+        self.assertIn("2/2", text)
+        self.assertIn("100.0%", text)
+        self.assertIn("failed=1", text)
+        self.assertTrue(text.endswith("\n"))
 
 
 if __name__ == "__main__":

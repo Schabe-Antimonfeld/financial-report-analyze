@@ -14,6 +14,7 @@
   "max_attachments": 8,
   "analyze_workers": 1,
   "fallback": {
+    "provider": "wenhua",
     "endpoint": "",
     "api_token": "",
     "model_id": "course-fallback",
@@ -33,5 +34,14 @@
     "max_source_bytes": 50331648,
     "max_concurrent": 4,
     "cors_origins": []
+  },
+  "admin": {
+    "token": "",
+    "session_hours": 8,
+    "max_upload_bytes": 67108864,
+    "max_files_per_request": 20,
+    "page_size": 50,
+    "max_page_size": 200,
+    "audit_limit": 200
   }
 }

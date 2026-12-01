@@ -10,7 +10,8 @@ from __future__ import annotations
 import datetime
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from itertools import groupby
 from typing import Any
 
 from backend.errors import (
@@ -18,6 +19,7 @@ from backend.errors import (
     REASON_NO_EXPLICIT_VIEW,
     REASON_TARGET_REVIEW,
 )
+from backend.institution_profiles import FormatProfile, resolve_profile
 from backend.models import (
     Block,
     Evidence,
@@ -38,22 +40,39 @@ REPORT_KINDS = (METADATA_KIND, HEADING_KIND)
 REASON_NEGATED_VIEW = "negated_view"
 REASON_METADATA_REVIEW = "metadata_review"
 
+RANGE_BIASES = {
+    "偏强": "bullish",
+    "强势": "bullish",
+    "走强": "bullish",
+    "上行": "bullish",
+    "偏弱": "bearish",
+    "弱势": "bearish",
+    "走弱": "bearish",
+    "下行": "bearish",
+}
+
 # 方向词表：匹配时按长度降序，保证「震荡偏强」优先于「震荡」。
 DIRECTIONS = {
-    "震荡偏强": "bullish",
+    **{
+        f"{prefix}震荡{bias}": direction
+        for prefix in ("", "区间", "维持")
+        for bias, direction in RANGE_BIASES.items()
+    },
+    **{f"{bias}震荡": direction for bias, direction in RANGE_BIASES.items()},
     "预计上涨": "bullish",
     "上涨": "bullish",
     "偏强": "bullish",
+    "偏多": "bullish",
     "看涨": "bullish",
     "看多": "bullish",
     "易涨难跌": "bullish",
     "走强": "bullish",
     "上行": "bullish",
     "反弹": "bullish",
-    "震荡偏弱": "bearish",
     "预计下跌": "bearish",
     "下跌": "bearish",
     "偏弱": "bearish",
+    "偏空": "bearish",
     "看跌": "bearish",
     "看空": "bearish",
     "易跌难涨": "bearish",
@@ -62,6 +81,8 @@ DIRECTIONS = {
     "回落": "bearish",
     "维持震荡": "range",
     "区间震荡": "range",
+    "区间波动": "range",
+    "窄幅波动": "range",
     "横盘": "range",
     "震荡": "range",
     "震荡运行": "range",
@@ -120,6 +141,8 @@ PRODUCTS: list[dict[str, Any]] = [
     _product("iron_ore", "铁矿石", ["铁矿石", "铁矿", "连铁"], "DCE", "I"),
     _product("j", "焦炭", ["焦炭"], "DCE", "J"),
     _product("jm", "焦煤", ["焦煤"], "DCE", "JM"),
+    _product("a", "豆一", ["豆一", "黄大豆一号"], "DCE", "A"),
+    _product("b", "豆二", ["豆二", "黄大豆二号"], "DCE", "B"),
     _product("m", "豆粕", ["豆粕"], "DCE", "M"),
     _product("y", "豆油", ["豆油"], "DCE", "Y"),
     _product("p", "棕榈油", ["棕榈油"], "DCE", "P"),
@@ -127,11 +150,11 @@ PRODUCTS: list[dict[str, Any]] = [
     _product("cs", "玉米淀粉", ["玉米淀粉", "淀粉"], "DCE", "CS"),
     _product("lh", "生猪", ["生猪"], "DCE", "LH"),
     _product("jd", "鸡蛋", ["鸡蛋"], "DCE", "JD"),
-    _product("eg", "乙二醇", ["乙二醇"], "DCE", "EG"),
+    _product("eg", "乙二醇", ["乙二醇", "MEG", "EG"], "DCE", "EG"),
     _product("pp", "聚丙烯", ["聚丙烯"], "DCE", "PP"),
     _product("l", "聚乙烯", ["聚乙烯", "塑料"], "DCE", "L"),
     _product("v", "聚氯乙烯", ["聚氯乙烯", "PVC"], "DCE", "V"),
-    _product("eb", "苯乙烯", ["苯乙烯"], "DCE", "EB"),
+    _product("eb", "苯乙烯", ["苯乙烯", "EB"], "DCE", "EB"),
     _product("pg", "液化石油气", ["液化石油气", "LPG"], "DCE", "PG"),
     _product("ma", "甲醇", ["甲醇"], "CZCE", "MA"),
     _product("ta", "PTA", ["精对苯二甲酸", "PTA"], "CZCE", "TA"),
@@ -140,6 +163,10 @@ PRODUCTS: list[dict[str, Any]] = [
     _product("oi", "菜油", ["菜籽油", "菜油"], "CZCE", "OI"),
     _product("rm", "菜粕", ["菜籽粕", "菜粕"], "CZCE", "RM"),
     _product("fg", "玻璃", ["玻璃"], "CZCE", "FG"),
+    _product("zc", "动力煤", ["动力煤", "郑煤"], "CZCE", "ZC"),
+    _product("sh", "烧碱", ["烧碱"], "CZCE", "SH"),
+    _product("px", "对二甲苯", ["对二甲苯", "PX"], "CZCE", "PX"),
+    _product("ec", "集运指数（欧线）", ["集运指数（欧线）", "集运指数(欧线)", "集运欧线", "欧线集运"], "INE", "EC"),
     _product("sa", "纯碱", ["纯碱"], "CZCE", "SA"),
     _product("ur", "尿素", ["尿素"], "CZCE", "UR"),
     _product("ap", "苹果", ["苹果"], "CZCE", "AP"),
@@ -170,13 +197,23 @@ PRODUCT_ALIASES: list[tuple[str, str]] = sorted(
     ),
     key=lambda item: (-len(item[0]), item[0]),
 )
+PRODUCT_BY_ALIAS = {alias.upper(): product_id for alias, product_id in PRODUCT_ALIASES}
+PRODUCT_PATTERN = re.compile(
+    "|".join(
+        rf"(?<![A-Za-z]){re.escape(alias)}(?![A-Za-z])" if alias.isascii() else re.escape(alias)
+        for alias, _ in PRODUCT_ALIASES
+    ),
+    re.IGNORECASE,
+)
 
 # 周期词表与期限定义。
 PERIOD_WORDS = {
     "日内": "intraday",
     "日间": "intraday",
     "短期": "short_term",
+    "短线": "short_term",
     "中期": "medium_term",
+    "中线": "medium_term",
     "长期": "long_term",
     "本周": "week:this",
     "下周": "week:next",
@@ -200,9 +237,9 @@ DATE_PATTERN = re.compile(
 MONTH_DAY = re.compile(r"(\d{1,2})\s*[-/月]\s*(\d{1,2})\s*日?")
 SENTENCE_SPLIT = re.compile(r"[。！？!?\n]+")
 COMMA_SPLIT = re.compile(r"(?<!\d)[，,]|[，,](?!\d)")
-SEGMENT_SPLIT = re.compile(rf"(?:{COMMA_SPLIT.pattern})(?!\s*(?:止损|止盈))")
-BRANCH_SPLIT = re.compile(r"[；;]+|[，,]\s*(?=否则)")
+SEGMENT_SPLIT = re.compile(rf"(?:{COMMA_SPLIT.pattern})(?!\s*(?:止损|止盈|参考区间))")
 CONDITION_START = r"仅在|如果|只有|除非|若(?!干)"
+BRANCH_SPLIT = re.compile(rf"[；;]+|[，,]\s*(?=否则|{CONDITION_START})")
 CONDITION_MARKER = re.compile(CONDITION_START)
 CONDITION = re.compile(
     rf"(?:{CONDITION_START})(?P<premise>.+?)"
@@ -210,10 +247,114 @@ CONDITION = re.compile(
     r"\s*(?P<outlook>.+)$"
 )
 OTHERWISE = re.compile(r"^否则\s*")
-FUNDAMENTAL = re.compile(r"库存|政策|成本|供需|需求|供应|产量|开工|进口|利润|基本面")
-PRICE_SUBJECT = re.compile(r"价格|[矿铜锌]价|现货价|期货价|盘面|行情")
-RELATIVE_VIEW = re.compile(r"强于|弱于|好于|差于|相对强|相对弱")
+FUNDAMENTAL = re.compile(r"库存|政策|成本|供需|需求|供应|产量|开工|进口|利润|消费|持仓|基本面")
+PRICE_SUBJECT = re.compile(
+    rf"价格|期价|盘面|行情|[矿金银蛋猪]价|(?:{PRODUCT_PATTERN.pattern})价",
+    re.IGNORECASE,
+)
+PRICE_CONTINUATION = re.compile(r"^(?:价格|期价|盘面|行情)(?:仍|继续)?(?:维持|保持|延续)")
+IMPLICIT_PRICE = re.compile(
+    r"^(?:(?:预计|预期|展望|短期内?|中期|长期|近期|本周|下周|后市|来看)\s*[:，,]?\s*)*"
+    r"(?:价格|期价|盘面|行情|期货价格|主力合约)(?!指数)"
+)
+NAMED_PRICE_OUTLOOK = re.compile(
+    rf"(?:{PRODUCT_PATTERN.pattern})\s*(?:期价|价格|盘面)?\s*"
+    r"(?:短期|中期|仍在|仍将|仍|继续|或将|预计|可能)*\s*"
+    r"(?:筑底|磨底|盘整|横盘|冲高|下探|探底|强势不改|弱势难改)",
+    re.IGNORECASE,
+)
+RELATIVE_VIEW = re.compile(
+    r"强于|弱于|好于|差于|相对强|相对弱|跟随.{0,16}(?:走势|上涨|下跌|上行|下行|回落|反弹)"
+)
 PERIOD_FIELD = re.compile(r"^(?:日内|短期|中期|长期|本周|下周)\s*(?:观点|方向|展望|预期|判断)?\s*:")
+SECTION_PREFIX = r"^(?:[■●◆]\s*|[一二三四五六七八九十0-9]+[、.]\s*)*[【\[]?\s*"
+OUTLOOK_LABEL = r"(?:核心|重点|品种|日内|短期|中期|中长期|长期|每日|研究)?观点|后市展望|价格展望|走势判断|策略摘要|预期"
+STRATEGY_LABEL = r"操作建议|操作策略|交易建议|交易策略|策略建议|操作思路"
+RISK_LABEL = re.compile(
+    rf"{SECTION_PREFIX}(?:上行风险|下行风险|风险(?:提示|因素|点)?)\s*(?:[\]】:]+|$)"
+)
+OUTLOOK_FIELD = re.compile(rf"(?:{OUTLOOK_LABEL})\s*[:】]")
+OUTLOOK_SECTION = re.compile(rf"{SECTION_PREFIX}(?:{OUTLOOK_LABEL})\s*[:】]")
+STRATEGY_FIELD = re.compile(rf"(?:{STRATEGY_LABEL})\s*[:】]")
+SECTION_LABEL = re.compile(
+    rf"{SECTION_PREFIX}(?:{OUTLOOK_LABEL}|{STRATEGY_LABEL}|市场分析|基本面|行情回顾)"
+    r"\s*(?:[\]】:]+|$)"
+)
+PRODUCT_SECTION = re.compile(
+    rf"{SECTION_PREFIX}(?P<product>[\u4e00-\u9fffA-Za-z0-9]+?)(?:方面\s*:?|[:】\]])$"
+)
+PRODUCT_FIELD = re.compile(
+    rf"{SECTION_PREFIX}(?P<product>[\u4e00-\u9fffA-Za-z0-9]+?)\s*:"
+)
+PRODUCT_DECLARATION = re.compile(r"^(?:品种|标的|合约)\s*:\s*(?P<value>.+)$")
+RECAP_TITLE = re.compile(r"^(?:[【\[]\s*复盘\s*[】\]]|(?:周度|分析师|行情)?复盘(?:\s*[:：]|$))")
+NEW_OUTLOOK = re.compile(r"^(?:【|\[)?(?:下周|下期|下月|未来)(?:展望|观点)\s*(?:[:：】\]]|$)")
+COMMON_OUTLOOK_FIELDS = (
+    "核心观点", "主要观点", "品种观点", "后市展望", "行情展望", "日内观点",
+    "短期观点", "中期观点", "长期观点", "下周展望", "下期展望", "下月展望",
+    "多空方向", "走势判断", "行情研判", "单边", "单边观点",
+)
+SECTION_HEADING = re.compile(r"^(?:【[^】]+】|\[[^\]]+\])$")
+PERIOD_SECTION = re.compile(
+    rf"{SECTION_PREFIX}(?:日内|短期|中期|长期|本周|下周)"
+    r"(?:交易逻辑|操作思路|观点|预期|展望|方向|判断)\s*[\]】:]*$"
+)
+REPORT_TITLE = re.compile(
+    r"(?:[\u4e00-\u9fff]{2,12}期货\s*)?(?P<product>.+?)(?:期货)?(?:数据)?"
+    r"(?:早评|早报|日报|日评|周报|周评|月报|月评|周度策略)"
+    r"(?:\s*\(?\d{4}[\d年月日/.\s-]*\)?)?"
+)
+TITLE_TOPIC = re.compile(
+    rf"(?P<topic>{PRODUCT_PATTERN.pattern})(?:期货)?(?:数据)?"
+    r"(?:早评|早报|日报|日评|周报|周评|月报|月评|周度报告|周度策略)"
+    r"|(?:全球商品研究|品种研究)\s*[·|：:]\s*(?P<research>.+)$",
+    re.IGNORECASE,
+)
+FORECAST_STANCES = DIRECTIONS | {
+    "走势较弱": "bearish", "走势较强": "bullish", "弱势运行": "bearish",
+    "强势运行": "bullish", "承压下探": "bearish", "震荡下探": "bearish",
+    "震荡下跌": "bearish", "震荡上行": "bullish", "震荡走高": "bullish",
+    "区间运行": "range", "区间整理": "range", "区间内运行": "range",
+    "振荡": "range", "震荡偏多": "bullish", "震荡偏空": "bearish",
+    "震荡调整": "range", "偏稳运行": "range", "偏稳": "range",
+    "震荡反弹": "bullish", "震荡走低": "bearish", "震荡回落": "bearish",
+    "震荡上扬": "bullish", "弱势整理": "bearish", "强势整理": "bullish",
+    "盘整运行": "range", "区间盘整": "range", "走势震荡": "range",
+}
+FORECAST_PATTERN = "|".join(map(re.escape, sorted(FORECAST_STANCES, key=len, reverse=True)))
+FORECAST_TIME = r"预计|预期|有望|料将|后市|未来|后续|下周|短线|中线|短期|中期|长期|或将"
+PAST_SESSION = re.compile(
+    r"(?:^|[:】])(?:上周[一二三四五六日天]?|周[一二三四五六日天]|昨日|昨天|上一交易日|上月|隔夜|此前)"
+    r"(?:夜盘|早盘|午盘|盘中|开盘|收盘)?$|^(?:夜盘|早盘|午盘|截至收盘)$"
+)
+OUTLOOK_RESUMES = re.compile(rf"{FORECAST_TIME}|仍将|我们(?:认为|判断)|展望")
+FORECAST_WORDS = rf"(?:{FORECAST_TIME}|近期|今日|总体|仍将|大概率|或有|或|将|会|为|以|继续|延续|保持|维持|内|仍|在|宽幅|窄幅|高位|低位)*"
+PRICE_NAMES = {"棉价": "cf", "猪价": "lh", "金价": "au", "银价": "ag", "蛋价": "jd", "国际油价": "sc"}
+PRICE_FORECAST = re.compile(
+    rf"^{FORECAST_WORDS}(?:(?:{PRODUCT_PATTERN.pattern})(?:主力)?(?:合约)?|"
+    r"(?:期货)?盘面|期货|主力合约|期价|价格|国际油价|[蛋棉胶糖油矿锂银金猪]价)?"
+    rf"(?:期价|价格|价)?{FORECAST_WORDS}"
+    rf"(?P<stance>{FORECAST_PATTERN})"
+    r"(?:运行|走势|整理|格局|态势|为主|行情|趋势仍在|趋势|的概率较大|的可能性较大)*"
+    r"(?:基调(?:不变|维持|(?:不会|难以)(?:有大的|明显)?(?:改变|转变)))?$",
+    re.IGNORECASE,
+)
+PRICE_STANCE = re.compile(
+    r"^(?:整体|总体|单边|盘面上?|期价|价格|走势|行情|短线|中线|短期|中期|长期|后市|预计|"
+    r"建议以|维持|延续|保持|仍|将|或|以|谨慎|高位|低位|宽幅|窄幅|为|[:：])*"
+    rf"(?P<stance>{FORECAST_PATTERN})"
+    r"(?P<ending>为主|对待|看待|的思路对待|的观点|思路|格局)$"
+)
+NON_PRICE_METRIC = re.compile(r"基差|价差|加工费|加工差|汇率|美元指数|利润率|开工率|收益率|升贴水|波动率")
+OUTLOOK_SCORE = re.compile(r"\s*\(观点评分\s*:\s*[+-]?\d+(?:\.\d+)?\)\s*$")
+MARKET_RECAP = re.compile(
+    r"(?:周度|月度|当日|当周|当月|环比|同比)(?:大幅|小幅)?(?:上涨|下跌)"
+    r"|(?:价格|油价|金价|银价|现货|报价)(?:大幅|小幅)(?:上涨|下跌)$"
+    r"|(?:上涨|下跌)\s*[\d.%]+|是.{0,12}(?:共振|共同作用)下?的结果"
+)
+SESSION_CLOSE = re.compile(r"(?:收于|收报|报收|收盘(?:价)?(?:为|报|于))\s*\d")
+SESSION_CHANGE = re.compile(r"^(?:涨|跌|上涨|下跌|收涨|收跌)\s*\d")
+RISK_CAUTION = re.compile(r"^(?:但\s*)?(?:需(?:要)?\s*)?(?:谨防|提防|警惕|防范)")
 PUBLICATION_FIELD = re.compile(r"^(?:发布时间|发布日期|发布日|发表时间|published_at|published_on)\s*:")
 INSTITUTION_FIELD = re.compile(r"^(?:发布机构|机构|来源|署名)\s*:")
 PERIOD_DEFINITION = re.compile(
@@ -224,10 +365,12 @@ PERIOD_DEFINITION = re.compile(
 DURATION_UNITS = {"天": "d", "日": "d", "周": "w", "个月": "mo", "月": "mo"}
 DURATION_NUMBERS = dict(zip("一二三四五六七八九", range(1, 10), strict=True)) | {"两": 2}
 FUTURE_PERIOD = re.compile(r"未来([1-9][0-9]?|[一二两三四五六七八九])(天|日|周|个月|月)")
-MOVEMENT_PATTERN = re.compile(r"上涨|下跌|走强|走弱|反弹|回落|大涨|大跌|涨|跌")
+MOVEMENT_PATTERN = re.compile(r"上涨|下跌|走强|走弱|反弹|回落|震荡|偏强|偏弱|涨|跌")
+DATED_MOVEMENT = re.compile(r"(?<!\d)\d{1,2}月\d{1,2}日")
 STRATEGY_PATTERN = re.compile(
     r"逢高(?:抛空|做空|沽空)|逢低(?:做多|买入|吸纳)|"
-    r"区间操作|高抛低吸|止损|止盈|观望|轻仓"
+    r"区间操作|高抛低吸|止损|止盈|观望|轻仓|短线操作|(?:低位多|高位空)配|"
+    r"建议[^:，,。]{0,16}(?:偏多|偏空)操作"
 )
 NEGATION_PATTERN = re.compile(
     r"不看(?:涨|跌|多|空|好)|不看好|"
@@ -255,10 +398,25 @@ OUTLOOK_MARKERS = (
     "上涨",
     "下跌",
 )
-FUTURE_MARKERS = ("预计", "将", "展望", "认为", "有望", "料")
-PAST_MARKERS = ("昨日", "昨天", "上一交易日", "此前", "上周", "上月")
+LABELED_STANCE = re.compile(
+    r"^(?:(?:预计|或迎来|有望|或将|可能|谨慎|趋势|延续|短期|中期|长期|日内|本周|下周|内|的|[宽窄横]幅)\s*)*"
+    rf"(?P<direction>{FORECAST_PATTERN})"
+    r"(?:对待|运行|走势|为主|整理|格局)*$"
+)
+CONTRACT_HEADING = re.compile(
+    rf"^\s*(?:\d{{1,2}}[、.\s]*)?(?P<product>{PRODUCT_PATTERN.pattern})"
+    r"(?:期货)?主力合约\s*[:：]\s*", re.IGNORECASE,
+)
+FUTURE_MARKERS = ("预计", "将", "展望", "认为", "有望", "料将", "可能")
+PAST_MARKERS = ("昨日", "昨天", "上一交易日", "此前", "上周", "上月", "夜盘", "早盘", "盘中", "曾")
 PARAGRAPH_GRADE_MARKERS = ("后市", "展望", "核心逻辑")
-FALLBACK_KEYWORDS = ("预计", "展望", "核心逻辑", "供需", "库存")
+ANALYSIS_SIGNAL = re.compile(
+    r"增加|下降|减少|回落|增长|下滑|维持|恢复|改善|放缓|趋弱|转弱|偏紧|宽松|"
+    r"收窄|扩大|累积|累库|去库|紧张|充裕|受限|不足|承压|支撑|延续|上调|下调"
+)
+NON_ANALYSIS = re.compile(
+    r"^(?:图\s*\d+|表\s*\d+|数据来源|资料来源|免责声明|联系人)|[.…]{4,}"
+)
 GRADE_RANK = {"A": 0, "B": 1, "C": 2, "D": 3}
 MAX_EVIDENCE = 3
 
@@ -369,11 +527,14 @@ class _RuleState:
         """初始化空状态。"""
         self.buckets: dict[str, _ScopeBucket] = {}
         self.issues: list[Issue] = []
-        self.consumed_blocks: set[str] = set()
         self.issue_keys: set[tuple[str, str]] = set()
         self.creation = 0
         self.definitions = definitions
+        self.report_product: str | None = None
         self.reasons: list[tuple[str, Block, Evidence]] = []
+        self.fallback: dict[
+            tuple[str, str | None, str], tuple[str | None, list[tuple[bool, Block]]]
+        ] = {}
 
     def period_definition(self, period_key: str) -> str | None:
         return self.definitions.get(period_key, PERIOD_DEFINITIONS.get(period_key))
@@ -530,23 +691,24 @@ def extract_opinions(blocks: list[Block], metadata: ReportMetadata) -> RuleResul
     """按规则识别各（品种, 合约, 周期）范围的观点。
 
     :param blocks: 解析得到的块，按 ``order`` 顺序处理。
-    :param metadata: 报告元数据，暂不参与方向识别，保留以固定接口。
+    :param metadata: 报告标题用于补全单品种展望的目标。
     :return: 范围结果与问题列表。
     """
-    # 元数据不改变方向判定，规则层只依赖块本身的阅读顺序与出处。
-    _ = metadata
     ordered = sorted(blocks, key=lambda block: block.order)
     state = _RuleState(_period_definitions(ordered))
-    for block in ordered:
-        if block.kind == TABLE_CELL_KIND:
-            if block.table:
-                _apply_table_cell(block, state)
-            continue
-        if block.kind == METADATA_KIND or not block.text.strip():
-            continue
-        _apply_text_block(block, state)
+    sources = groupby(ordered, key=lambda block: (block.raw_article_id, block.content_hash))
+    for index, (_, group) in enumerate(sources):
+        source_blocks = list(group)
+        title = metadata.title if index == 0 else None
+        file_format = next(
+            (block.location["format"] for block in source_blocks if block.location.get("format")),
+            None,
+        )
+        issuer, profile = resolve_profile(metadata.institution if index == 0 else None, title, file_format)
+        state.report_product = _report_product(title, source_blocks)
+        _apply_blocks(source_blocks, state, issuer, profile, title)
+    _apply_fallback(state)
     _attach_reasons(state)
-    _apply_fallback(ordered, state)
     block_orders = {block.block_id: block.order for block in ordered}
     scopes = _finalize(state, block_orders)
     for scope in scopes:
@@ -558,6 +720,210 @@ def extract_opinions(blocks: list[Block], metadata: ReportMetadata) -> RuleResul
     if not any(block.kind != METADATA_KIND and block.text.strip() for block in ordered):
         state.add_issue("no_content", "未找到可读正文")
     return RuleResult(scopes=scopes, issues=state.issues)
+
+
+def _apply_blocks(
+    blocks: list[Block],
+    state: _RuleState,
+    issuer: str | None,
+    profile: FormatProfile | None,
+    title: str | None,
+) -> None:
+    fields = set(COMMON_OUTLOOK_FIELDS)
+    if profile:
+        fields.update(profile.outlook_fields)
+    labels = "|".join(sorted(map(re.escape, fields), key=lambda value: (-len(value), value)))
+    outlook_field = re.compile(rf"^\s*(?:[■●◆]\s*)?(?:[【\[])?(?P<label>{labels})\s*(?:[:：】\]]+|$)")
+    recap = any(RECAP_TITLE.match(normalize_text(value)) for value in [
+        title or "", *(block.text for block in blocks[:12]),
+    ])
+    if issuer == "华融融达" and state.report_product is None:
+        contracts = [_find_contract(block.normalized) for block in blocks[:24]]
+        products = {_contract_product(contract) for contract in contracts if contract is not None}
+        mentions = _mentioned_products(" ".join(block.normalized for block in blocks[:24]))
+        if len(products) == 1 and not mentions - products:
+            state.report_product = products.pop()
+    table_aliases = (
+        {"棕榈": "p"}
+        if issuer == "宝城期货" and profile and "period_table" in profile.layouts
+        else {}
+    )
+    risk_section = False
+    previous_page = None
+    section_product = None
+    section_period = None
+    pending = None
+    for block in blocks:
+        page = block.location.get("page")
+        if recap:
+            if not NEW_OUTLOOK.match(block.normalized):
+                continue
+            recap = False
+        section = PRODUCT_SECTION.match(block.normalized)
+        label = section or PRODUCT_FIELD.match(block.normalized)
+        product_id = PRODUCT_BY_ALIAS.get(label["product"].upper()) if label else None
+        if product_id is None and block.kind in (HEADING_KIND, "paragraph"):
+            bare = block.normalized.removesuffix("期货")
+            if bare and bare in PRODUCT_BY_ALIAS and (
+                page is not None or block.kind == HEADING_KIND
+            ):
+                product_id = PRODUCT_BY_ALIAS[bare]
+        role = SECTION_LABEL.match(block.normalized)
+        raw = block.text.strip()
+        field = outlook_field.match(raw)
+        if page != previous_page or (block.kind == HEADING_KIND and not (field or role)):
+            section_product = section_period = None
+            risk_section = False
+            if page != previous_page:
+                pending = None
+        if product_id or role or field:
+            risk_section = False
+        if SECTION_HEADING.fullmatch(block.normalized) and not (product_id or role or field):
+            section_product = section_period = None
+        previous_page = page
+        if risk := RISK_LABEL.match(block.normalized):
+            risk_section = risk_section or risk.end() == len(block.normalized)
+        if risk or risk_section or any(
+            RISK_LABEL.match(normalize_text(heading)) for heading in block.heading_path
+        ):
+            pending = None
+            continue
+        if block.kind == TABLE_CELL_KIND:
+            if block.table:
+                _apply_table_cell(block, state, table_aliases)
+            pending = None
+            continue
+        if block.kind == METADATA_KIND or not block.text.strip():
+            continue
+        if named := CONTRACT_HEADING.match(raw):
+            section_product = PRODUCT_BY_ALIAS[named["product"].upper()]
+            section_period = pending = None
+            body = raw[named.end():].strip()
+            if not body or (LABELED_STANCE.fullmatch(normalize_text(body)) and
+                            _apply_labeled_outlook(block, body, section_product, None,
+                                                   "", state, raw[:named.end()])):
+                continue
+        if declaration := PRODUCT_DECLARATION.fullmatch(block.normalized):
+            value = declaration["value"]
+            detected = _mentioned_products(value)
+            if len(detected) == 1:
+                section_product, section_period = detected.pop(), None
+                pending = None
+                continue
+        if product_id is not None:
+            section_product, section_period = product_id, None
+            pending = None
+            if section:
+                continue
+        if PERIOD_SECTION.match(block.normalized):
+            section_period = _period_pair(block.normalized)
+            pending = field["label"] if field else None
+            continue
+        if field and not raw[field.end():].strip():
+            pending = field["label"]
+            continue
+        heading_field = (
+            outlook_field.fullmatch(block.heading_path[-1].strip()) if block.heading_path else None
+        )
+        current_field = field or heading_field
+        field_name = current_field["label"] if current_field else pending
+        recognized: set[str] = set()
+        if field_name and (field or not role):
+            body = raw[field.end():].lstrip() if field else raw
+            prefix = raw[:len(raw) - len(body)] if field else ""
+            recognized = _apply_labeled_outlook(
+                block, body, section_product, section_period, field_name, state, prefix,
+            )
+            if field:
+                recognized.update(prefix + quote for quote in tuple(recognized))
+        pending = None
+        _apply_text_block(block, state, section_product, section_period, recognized)
+
+
+def _outlook_segments(sentence: str) -> list[str]:
+    """Carry a standalone past-session label over subsequent comma-separated clauses."""
+    parts = []
+    past = False
+    for piece in SEGMENT_SPLIT.split(sentence):
+        quote = piece.strip()
+        text = normalize_text(quote)
+        if PAST_SESSION.search(text):
+            past = True
+        elif past and (OUTLOOK_RESUMES.search(text) or OUTLOOK_FIELD.search(text)):
+            past = False
+        if quote and not past:
+            parts.append(quote)
+    return parts
+
+
+def _apply_labeled_outlook(
+    block: Block,
+    text: str,
+    section_product: str | None,
+    section_period: tuple[str, str] | None,
+    field_name: str,
+    state: _RuleState,
+    prefix: str,
+) -> set[str]:
+    """Read explicit price stances in a named section, preserving the source quote."""
+    if not _has_location(block.location):
+        return set()
+    processed = set()
+    heading = section_product or _heading_product(block.heading_path) or state.report_product
+    heading_period = _period_pair(field_name) or _heading_period(block.heading_path) or section_period
+    for sentence in SENTENCE_SPLIT.split(text):
+        if CONDITION_MARKER.search(sentence):
+            continue
+        for quote in _outlook_segments(sentence):
+            normalized = normalize_text(quote)
+            contract = _find_contract(normalized)
+            if contract and (contract_match := CONTRACT_PATTERN.match(normalized)):
+                normalized = normalized[contract_match.end():].lstrip(" :")
+            product = _contract_product(contract)
+            if named := PRODUCT_PATTERN.match(normalized):
+                product = product or PRODUCT_BY_ALIAS[named[0].upper()]
+                normalized = normalized[named.end():].lstrip(" :")
+            product = product or heading
+            stance = LABELED_STANCE.fullmatch(normalized)
+            if product is None or stance is None:
+                continue
+            period, period_text = _resolve_period(normalize_text(quote), heading_period)
+            duplicate = not contract and any(
+                bucket.product_id == product and bucket.contract and bucket.period_key == period
+                and any(item.grade == "A" for item in bucket.candidates)
+                for bucket in state.buckets.values()
+            )
+            if not duplicate:
+                bucket = state.bucket(product, contract, period, period_text, state.period_definition(period))
+                bucket.target_reliable = True
+                full_quote = prefix + quote if text.startswith(quote) else quote
+                evidence = _evidence(block, full_quote, "outlook", "labeled_price_view", "B", contract)
+                bucket.candidates.append(_Candidate(
+                    direction=FORECAST_STANCES[stance["direction"]], grade="B",
+                    order=block.order, evidence=[evidence],
+                ))
+            processed.add(quote)
+    return processed
+
+
+def _report_product(title: str | None, blocks: list[Block]) -> str | None:
+    candidates = [title or ""]
+    candidates.extend(
+        block.text for block in blocks[:12]
+        if block.location.get("page") in (None, 1) and block.kind != TABLE_CELL_KIND
+    )
+    products = set()
+    for candidate in candidates:
+        match = REPORT_TITLE.fullmatch(normalize_text(candidate))
+        if match and (product := PRODUCT_BY_ALIAS.get(match["product"].strip().upper())):
+            products.add(product)
+        elif len(candidate) <= 85 and (topic := TITLE_TOPIC.search(normalize_text(candidate))):
+            named = _mentioned_products(normalize_text(candidate))
+            if len(named) > 1:
+                return None
+            if len(named) == 1:
+                products.update(named)
+    return products.pop() if len(products) == 1 else None
 
 
 def _period_definitions(blocks: list[Block]) -> dict[str, str]:
@@ -585,7 +951,7 @@ def direction_matches(clause: str) -> list[tuple[str, str]]:
     ]
 
 
-def _apply_table_cell(block: Block, state: _RuleState) -> None:
+def _apply_table_cell(block: Block, state: _RuleState, aliases: dict[str, str]) -> None:
     """规则 A：从表格单元格提取明确观点。
 
     :param block: ``table_cell`` 块。
@@ -595,7 +961,7 @@ def _apply_table_cell(block: Block, state: _RuleState) -> None:
     table = block.table or {}
     headers = table.get("headers") or []
     row_label = normalize_text(str(table.get("row_label") or ""))
-    product_id = _match_product(row_label)
+    product_id = aliases.get(row_label) or _match_product(row_label)
     if product_id is None:
         product_id = _match_product(normalize_text(block.text))
     raw_contract = str(table.get("contract_text") or "")
@@ -615,12 +981,44 @@ def _apply_table_cell(block: Block, state: _RuleState) -> None:
         if isinstance(raw_header, (list, tuple)):
             raw_header = raw_header[-1] if raw_header else ""
         header_text = str(raw_header or "").strip()
+    if normalize_text(header_text) in {"品种", "合约", "标的", "名称", "代码"}:
+        return
+    if header_text in {"分析要点", "观点及操作建议"}:
+        targets = _mentioned_products(row_label)
+        for sentence in SENTENCE_SPLIT.split(block.text):
+            if CONDITION_MARKER.search(sentence):
+                continue
+            for quote in _outlook_segments(sentence):
+                text = normalize_text(quote)
+                if not re.search(FORECAST_TIME, text):
+                    continue
+                named = _mentioned_products(text)
+                if named and targets and not named <= targets:
+                    continue
+                subject = next(iter(targets)) if len(targets) == 1 else None
+                if subject is None and len(named) != 1:
+                    continue
+                _apply_segment(block, _Segment(quote, text), subject, None, "C", False,
+                               state, section_product=subject, sentence_product=None)
+        return
     period_key, _word = _period_pair(header_text) or ("unspecified", None)
     period_definition = table.get("period_definition")
     if not period_definition:
         period_definition = state.period_definition(period_key)
-    matches = direction_matches(block.normalized or normalize_text(block.text))
+    text = block.normalized or normalize_text(block.text)
+    if NEGATION_PATTERN.search(text) or RELATIVE_VIEW.search(text) or CONDITION_MARKER.search(text):
+        return
+    matches = direction_matches(text)
+    if STRATEGY_PATTERN.search(text) and not matches:
+        _attach_strategy(
+            block, _Segment(block.text, text), product_id, contract, period_key,
+            header_text or None, "A", state,
+        )
+        return
     if not matches:
+        return
+    if len({direction for _, direction in matches}) > 1:
+        state.add_issue("table_direction_review", block.text)
         return
     bucket = state.bucket(
         product_id,
@@ -646,22 +1044,33 @@ def _apply_table_cell(block: Block, state: _RuleState) -> None:
             evidence=[evidence],
         )
     )
-    state.consumed_blocks.add(block.block_id)
 
 
-def _apply_text_block(block: Block, state: _RuleState) -> None:
+def _apply_text_block(
+    block: Block,
+    state: _RuleState,
+    section_product: str | None,
+    section_period: tuple[str, str] | None,
+    recognized: set[str],
+) -> None:
     """规则 B/C/D：对正文或标题逐句提取方向候选。
 
     :param block: 正文、标题或其他文本块。
     :param state: 规则状态。
+    :param section_product: 当前小节品种。
+    :param section_period: 当前小节周期。
     :return: ``None``。
     """
     heading_product = _heading_product(block.heading_path)
-    heading_period = _heading_period(block.heading_path)
+    heading_period = _heading_period(block.heading_path) or section_period
     is_heading = block.kind == HEADING_KIND
     grade = _block_grade(block, is_heading, heading_product is not None)
     branches: dict[str, list[_Branch]] = {}
     for sentence in SENTENCE_SPLIT.split(block.text):
+        normalized = normalize_text(sentence)
+        if RISK_LABEL.match(normalized):
+            continue
+        sentence_grade = "B" if grade == "C" and OUTLOOK_SECTION.match(normalized) else grade
         previous = None
         for part in BRANCH_SPLIT.split(sentence):
             quote = part.strip()
@@ -670,23 +1079,43 @@ def _apply_text_block(block: Block, state: _RuleState) -> None:
             condition = CONDITION.search(quote) or OTHERWISE.match(quote)
             if condition:
                 previous = _collect_branch(
-                    block, quote, condition, previous, heading_product,
+                    block, quote, condition, previous, heading_product or section_product,
                     heading_period, grade, is_heading, branches, state,
                 )
                 continue
             if CONDITION_MARKER.search(quote):
                 state.add_issue("condition_unresolved", quote)
-                state.consumed_blocks.add(block.block_id)
                 previous = None
                 continue
             previous = None
-            for piece in SEGMENT_SPLIT.split(quote):
-                segment_quote = piece.strip()
-                if segment_quote:
-                    _apply_segment(
-                        block, _Segment(segment_quote, normalize_text(segment_quote)),
-                        heading_product, heading_period, grade, is_heading, state,
-                    )
+            products = _mentioned_products(normalize_text(quote))
+            sentence_product = _sentence_product(quote, products)
+            current_product = section_product if not products - {section_product} else None
+            pieces = _outlook_segments(quote)
+            closing = next(
+                (index for index, piece in enumerate(pieces) if SESSION_CLOSE.search(normalize_text(piece))),
+                None,
+            )
+            for index, segment_quote in enumerate(pieces):
+                if segment_quote in recognized:
+                    continue
+                segment_text = normalize_text(segment_quote)
+                if not segment_text:
+                    continue
+                if RISK_LABEL.match(segment_text):
+                    break
+                if RISK_CAUTION.match(segment_text) or (
+                    closing is not None
+                    and (index <= closing or SESSION_CHANGE.match(segment_text))
+                    and not any(marker in segment_text for marker in FUTURE_MARKERS)
+                    and not STRATEGY_PATTERN.search(segment_text)
+                ):
+                    continue
+                _apply_segment(
+                    block, _Segment(segment_quote, segment_text),
+                    heading_product, heading_period, sentence_grade, is_heading, state,
+                    section_product=current_product, sentence_product=sentence_product,
+                )
     _emit_branches(block, branches, state)
 
 
@@ -698,6 +1127,9 @@ def _apply_segment(
     grade: str,
     is_heading: bool,
     state: _RuleState,
+    *,
+    section_product: str | None,
+    sentence_product: str | None,
 ) -> None:
     """处理一个普通分句（规则 B/C/D）。
 
@@ -708,33 +1140,93 @@ def _apply_segment(
     :param grade: 等级。
     :param is_heading: 是否标题块。
     :param state: 规则状态。
+    :param section_product: 由正文的独立品种标签确认的小节品种。
+    :param sentence_product: 同一句话中唯一提及的品种。
     :return: ``None``。
     """
-    text = segment.normalized
-    if _is_past_background(text):
+    text = segment.normalized.lstrip("Ø◼●■◆⚫ ").strip()
+    if _is_past_background(text) or NON_ANALYSIS.search(text):
+        return
+    if re.search(r"(?:昨日|此前|上周|当时|曾经)(?:我们|市场)?(?:预计|预期|认为)", text):
         return
     contract = _find_contract(text)
     product_id = _contract_product(contract) or _match_product(text) or heading_product
     period_key, period_text = _resolve_period(text, heading_period)
     period_definition = state.period_definition(period_key)
     matches = direction_matches(text)
-    if STRATEGY_PATTERN.search(text) and contract is not None and (
-        not matches or not any(marker in text for marker in FUTURE_MARKERS)
+    explicit_field = PERIOD_FIELD.match(text) or OUTLOOK_FIELD.search(text)
+    is_forward = any(marker in text for marker in FUTURE_MARKERS)
+    forecast_text = OUTLOOK_SCORE.sub("", text)
+    forecast = PRICE_FORECAST.fullmatch(forecast_text) if (
+        re.search(FORECAST_TIME, text) or "或维持" in text
+    ) else None
+    forecast = forecast or PRICE_STANCE.fullmatch(text)
+    if forecast:
+        named_price = next((product for word, product in PRICE_NAMES.items() if word in text), None)
+        product_id = named_price or product_id or sentence_product or section_product or state.report_product
+        stance = forecast["stance"]
+        matches = [(stance, FORECAST_STANCES[stance])]
+    if matches and (("是否" in text and not forecast) or
+                    (not is_forward and MARKET_RECAP.search(text))):
+        return
+    strategy_field = STRATEGY_FIELD.search(text)
+    if strategy_field and not text[strategy_field.end():].strip():
+        return
+    if strategy_field or re.search(r"(?:偏多|偏空)(?:短线|轻仓)?(?:参与|操作)", text) or (
+        STRATEGY_PATTERN.search(text) and (not matches or not is_forward)
     ):
-        _attach_strategy(block, segment, contract, period_key, period_text, grade, state)
+        product_id = product_id or section_product or state.report_product
+        if product_id is not None:
+            advice_period, advice_text = _period_pair(text) or ("unspecified", None)
+            _attach_strategy(
+                block, segment, product_id, contract, advice_period, advice_text, grade, state
+            )
+        return
+    if product_id is None and (explicit_field or is_forward):
+        product_id = sentence_product or section_product
+        if product_id is None and (explicit_field or PRICE_SUBJECT.search(text)):
+            product_id = state.report_product
+    if product_id is None and sentence_product and matches and PRICE_CONTINUATION.match(text):
+        _add_fallback(
+            state, block, segment, sentence_product, contract, period_key, period_text, outlook=True,
+        )
+        return
+    named_outlook = NAMED_PRICE_OUTLOOK.search(text)
+    if product_id is not None and not is_heading and explicit_field and named_outlook and not matches:
+        _add_fallback(state, block, segment, product_id, contract, period_key, period_text, outlook=True)
         return
     subject = text.partition(matches[0][0])[0] if matches else text
-    if product_id and FUNDAMENTAL.search(subject) and not PRICE_SUBJECT.search(subject):
+    if matches and NON_PRICE_METRIC.search(subject) and not PRICE_SUBJECT.search(
+        NON_PRICE_METRIC.split(subject)[-1]
+    ):
+        return
+    if (
+        FUNDAMENTAL.search(subject)
+        and not PRICE_SUBJECT.search(subject)
+        and not NEGATION_PATTERN.search(text)
+    ):
+        product_id = product_id or sentence_product or section_product
+        if product_id is None:
+            return
         state.reasons.append((
             product_id, block, _evidence(block, segment.quote, "reason", "fundamental", grade, contract)
         ))
-        state.consumed_blocks.add(block.block_id)
+        if ANALYSIS_SIGNAL.search(text) and not is_heading:
+            _add_fallback(
+                state, block, segment, product_id, contract, "unspecified", None, outlook=False,
+            )
         return
     reason = None
     if NEGATION_PATTERN.search(text):
         reason = REASON_NEGATED_VIEW
-    elif RELATIVE_VIEW.search(text):
+    elif comparison := RELATIVE_VIEW.search(text):
         reason = "relative_view"
+        subject = text[:comparison.start()]
+        contract = _find_contract(subject)
+        product_id = (
+            _contract_product(contract) or _match_product(subject)
+            or heading_product or section_product or state.report_product
+        )
     if reason:
         if product_id is None:
             if not is_heading:
@@ -770,11 +1262,16 @@ def _apply_segment(
                 reason_code=reason,
             )
         )
-        state.consumed_blocks.add(block.block_id)
         return
-    if not matches:
-        return
-    if not _has_outlook_context(text):
+    if not matches or not (forecast or _has_outlook_context(text)):
+        if (
+            product_id is not None and not is_heading
+            and (explicit_field or is_forward)
+            and (PRICE_SUBJECT.search(text) or named_outlook)
+        ):
+            _add_fallback(
+                state, block, segment, product_id, contract, period_key, period_text, outlook=True,
+            )
         return
     if product_id is None:
         if not is_heading:
@@ -791,8 +1288,14 @@ def _apply_segment(
         period_definition,
     )
     bucket.target_reliable = True
-    if PERIOD_FIELD.match(text):
+    if explicit_field:
         grade = "A"
+    elif grade == "C" and (forecast or (
+        text.startswith(("预计", "后市预计", "我们预计"))
+        and len(_mentioned_products(text)) == 1 and len(matches) == 1
+        and not re.search(r"空间|动力|风险|或许|是否|可能性不大|缺乏|有限|难", text)
+    )):
+        grade = "B"
     evidence = _evidence(
         block,
         segment.quote,
@@ -808,7 +1311,63 @@ def _apply_segment(
             order=block.order,
             evidence=[evidence],
         ))
-    state.consumed_blocks.add(block.block_id)
+
+
+def _mentioned_products(text: str) -> set[str]:
+    return {PRODUCT_BY_ALIAS[match[0].upper()] for match in PRODUCT_PATTERN.finditer(text)}
+
+
+def _sentence_product(quote: str, products: set[str]) -> str | None:
+    text = normalize_text(quote)
+    field = OUTLOOK_SECTION.match(text)
+    if field:
+        text = text[field.end():].lstrip()
+    leading = PRODUCT_PATTERN.match(text)
+    if not leading:
+        return None
+    product = PRODUCT_BY_ALIAS[leading[0].upper()]
+    return product if products == {product} else None
+
+
+def _add_fallback(
+    state: _RuleState,
+    block: Block,
+    segment: _Segment,
+    product_id: str,
+    contract: str | None,
+    period_key: str,
+    period_text: str | None,
+    *,
+    outlook: bool,
+) -> None:
+    if not _has_location(block.location):
+        return
+    products = _mentioned_products(segment.normalized)
+    if products - {product_id}:
+        return
+    explicit_target = product_id in products or _contract_product(contract) == product_id
+    if not explicit_target and (not outlook or not IMPLICIT_PRICE.match(segment.normalized)):
+        return
+    text = block.normalized
+    same_scope = (
+        not _mentioned_products(text) - {product_id}
+        and not CONDITION_MARKER.search(text)
+        and not SESSION_CLOSE.search(text)
+        and not STRATEGY_PATTERN.search(text)
+        and not STRATEGY_FIELD.search(text)
+        and not RELATIVE_VIEW.search(text)
+        and all(
+            not (RISK_LABEL.match(piece) or RISK_CAUTION.match(piece) or _is_past_background(piece))
+            and _period_pair(piece) in (None, (period_key, period_text))
+            for piece in map(str.strip, SEGMENT_SPLIT.split(text))
+        )
+        and len([part for part in SENTENCE_SPLIT.split(text) if part.strip()]) == 1
+        and (not explicit_target or len(SEGMENT_SPLIT.split(text)) == 1)
+    )
+    key = (product_id, contract, period_key)
+    _, fragments = state.fallback.setdefault(key, (period_text, []))
+    fragment = block if same_scope else replace(block, text=segment.quote, normalized=segment.normalized)
+    fragments.append((outlook, fragment))
 
 
 def _collect_branch(
@@ -824,10 +1383,20 @@ def _collect_branch(
     state: _RuleState,
 ) -> _Branch | None:
     """Resolve a conditional direction from its conclusion and carry its target into the next branch."""
-    state.consumed_blocks.add(block.block_id)
     otherwise = condition.re is OTHERWISE
     premise, outlook = ("否则", quote[condition.end():]) if otherwise else condition.group("premise", "outlook")
     normalized = normalize_text(outlook)
+    conclusion = []
+    for piece in SEGMENT_SPLIT.split(normalized):
+        if RISK_CAUTION.match(piece.strip()) or RISK_LABEL.match(piece.strip()):
+            break
+        conclusion.append(piece)
+    normalized = ",".join(conclusion)
+    if any(FUNDAMENTAL.search(piece) for piece in conclusion[:-1]) and re.match(
+        r"^(?:但)?(?:现实|需求|供应|供需|库存)", conclusion[-1] if conclusion else ""
+    ):
+        state.add_issue("condition_unresolved", quote)
+        return None
     directions = {direction for _phrase, direction in direction_matches(normalized)}
     if (
         len(directions) != 1 or NEGATION_PATTERN.search(normalized)
@@ -836,15 +1405,15 @@ def _collect_branch(
         state.add_issue("condition_unresolved", quote)
         return None
     prefix = normalize_text(quote[:condition.start()])
-    target = normalize_text(quote)
-    contract = _find_contract(prefix) or _find_contract(target)
-    product_id = _contract_product(contract) or _match_product(prefix) or _match_product(target)
+    contract = _find_contract(normalized) or _find_contract(prefix)
+    product_id = _contract_product(contract) or _match_product(normalized) or _match_product(prefix)
+    period = _period_pair(normalized) or _period_pair(prefix)
     if previous is not None and product_id in (None, previous.product_id):
         product_id = previous.product_id
         contract = contract or previous.contract
-        if _period_pair(target) is None and contract == previous.contract and previous.period_text is not None:
+        if period is None and contract == previous.contract and previous.period_text is not None:
             heading_period = (previous.period_key, previous.period_text)
-    product_id = product_id or heading_product
+    product_id = product_id or heading_product or state.report_product
     if product_id is None:
         if not is_heading:
             state.add_issue(
@@ -852,7 +1421,7 @@ def _collect_branch(
                 f"方向表述缺少品种：{quote[:40]}",
             )
         return None
-    period_key, period_text = _resolve_period(target, heading_period)
+    period_key, period_text = period or heading_period or ("unspecified", None)
     branch = _Branch(
         product_id=product_id,
         contract=contract,
@@ -928,7 +1497,8 @@ def _emit_branches(
 def _attach_strategy(
     block: Block,
     segment: _Segment,
-    contract: str,
+    product_id: str,
+    contract: str | None,
     period_key: str,
     period_text: str | None,
     grade: str,
@@ -938,6 +1508,7 @@ def _attach_strategy(
 
     :param block: 所属块。
     :param segment: 分句。
+    :param product_id: 品种。
     :param contract: 规范合约。
     :param period_key: 周期键。
     :param period_text: 周期原文。
@@ -945,11 +1516,10 @@ def _attach_strategy(
     :param state: 规则状态。
     :return: ``None``。
     """
-    product_id = _contract_product(contract)
-    if product_id is None:
-        return
     related = [
-        bucket for bucket in state.buckets.values() if bucket.product_id == product_id
+        bucket for bucket in state.buckets.values()
+        if bucket.product_id == product_id
+        and (period_key == "unspecified" or bucket.period_key == period_key)
     ]
     target: _ScopeBucket | None = None
     for bucket in reversed(related):
@@ -961,8 +1531,6 @@ def _attach_strategy(
             if bucket.contract is None:
                 target = bucket
                 break
-    if target is None and related:
-        target = related[-1]
     if target is None:
         target = state.bucket(
             product_id,
@@ -982,7 +1550,6 @@ def _attach_strategy(
             contract,
         )
     )
-    state.consumed_blocks.add(block.block_id)
 
 
 def _attach_reasons(state: _RuleState) -> None:
@@ -991,64 +1558,41 @@ def _attach_reasons(state: _RuleState) -> None:
             continue
         related = [
             bucket for bucket in state.buckets.values()
-            if bucket.product_id == product and bucket.candidates
+            if bucket.product_id == product and (bucket.candidates or bucket.fallback_only)
             and (evidence.contract is None or bucket.contract in (None, evidence.contract))
         ]
-        if related:
-            for bucket in related:
-                bucket.attachments.append(evidence)
-            continue
-        bucket = state.bucket(product, evidence.contract, "unspecified", None, None)
-        bucket.fallback_only = True
-        bucket.target_reliable = True
-        bucket.attachments.append(evidence)
-        if block not in bucket.fallback_blocks and len(bucket.fallback_blocks) < MAX_EVIDENCE:
-            bucket.fallback_blocks.append(block)
+        for bucket in related:
+            bucket.attachments.append(evidence)
 
 
-def _apply_fallback(blocks: list[Block], state: _RuleState) -> None:
+def _apply_fallback(state: _RuleState) -> None:
     """为没有方向的正文品种范围生成兜底候选。
 
-    :param blocks: 按 ``order`` 排序的块。
     :param state: 规则状态。
     :return: ``None``。
     """
-    grouped: dict[str, list[Block]] = {}
-    keys: dict[str, tuple[str, str]] = {}
-    for block in blocks:
-        if block.kind in (METADATA_KIND, HEADING_KIND, TABLE_CELL_KIND):
-            continue
-        if not block.text.strip() or not _has_location(block.location):
-            continue
-        product_id = _heading_product(block.heading_path)
-        if product_id is None:
-            continue
-        if block.block_id in state.consumed_blocks:
-            continue
-        heading_period = _heading_period(block.heading_path)
-        period_key, _period_text = heading_period or ("unspecified", None)
-        key = _scope_id(product_id, None, period_key)
-        if key in state.buckets:
-            continue
-        keys.setdefault(key, (product_id, period_key))
-        grouped.setdefault(key, []).append(block)
-    for key, group_blocks in grouped.items():
-        if not group_blocks:
-            continue
-        product_id, period_key = keys[key]
-        fallback_blocks = _pick_fallback_blocks(group_blocks, product_id)
-        if not fallback_blocks:
+    for (product, contract, period), (period_text, fragments) in state.fallback.items():
+        if any(
+            bucket.candidates and bucket.product_id == product
+            and bucket.contract in (None, contract)
+            and (bucket.period_key == period or period == "unspecified")
+            for bucket in state.buckets.values()
+        ):
             continue
         bucket = state.bucket(
-            product_id,
-            None,
-            period_key,
-            None,
-            state.period_definition(period_key),
+            product, contract, period, period_text, state.period_definition(period),
         )
         bucket.fallback_only = True
         bucket.target_reliable = True
-        bucket.fallback_blocks = fallback_blocks
+        if not any(outlook for outlook, _ in fragments):
+            continue
+        ranked = sorted(fragments, key=lambda item: (not item[0], _fallback_priority(item[1])))
+        unique: dict[str, Block] = {}
+        for _, block in ranked:
+            unique.setdefault(block.normalized, block)
+        bucket.fallback_blocks = sorted(
+            list(unique.values())[:MAX_EVIDENCE], key=lambda block: block.order
+        )
 
 
 def _finalize(
@@ -1068,7 +1612,7 @@ def _finalize(
         if bucket.fallback_only:
             order = min(
                 (block.order for block in bucket.fallback_blocks),
-                default=0,
+                default=min((block_orders.get(item.block_id, 0) for item in scope.evidence), default=0),
             )
             fallback.append((order, bucket.creation, scope))
             continue
@@ -1382,7 +1926,7 @@ def _block_grade(block: Block, is_heading: bool, has_product_heading: bool) -> s
     if is_heading:
         return "D"
     if has_product_heading and any(
-        marker in block.text for marker in PARAGRAPH_GRADE_MARKERS
+        marker in heading for heading in block.heading_path for marker in PARAGRAPH_GRADE_MARKERS
     ):
         return "B"
     return "C"
@@ -1396,7 +1940,9 @@ def _is_past_background(text: str) -> bool:
     """
     if any(marker in text for marker in FUTURE_MARKERS):
         return False
-    if not any(marker in text for marker in PAST_MARKERS):
+    if re.search(r"(?:周[一二三四五六日天]|隔夜|收涨|收跌|报收|收于|收盘|开盘)", text):
+        return MOVEMENT_PATTERN.search(text) is not None
+    if not DATED_MOVEMENT.search(text) and not any(marker in text for marker in PAST_MARKERS):
         return False
     return MOVEMENT_PATTERN.search(text) is not None
 
@@ -1460,16 +2006,8 @@ def _match_product(text: str) -> str | None:
     :param text: 已规范化的文本。
     :return: 品种 ID 或 ``None``。
     """
-    if not text:
-        return None
-    best: tuple[int, int, str] | None = None
-    for alias, product_id in PRODUCT_ALIASES:
-        index = text.find(alias)
-        if index < 0:
-            continue
-        if best is None or (index, -len(alias)) < best[:2]:
-            best = (index, -len(alias), product_id)
-    return best[2] if best is not None else None
+    match = PRODUCT_PATTERN.search(text)
+    return PRODUCT_BY_ALIAS[match[0].upper()] if match else None
 
 
 def _find_contract(text: str) -> str | None:
@@ -1573,25 +2111,12 @@ def _heading_period(heading_path: list[str]) -> tuple[str, str] | None:
     return None
 
 
-def _pick_fallback_blocks(blocks: list[Block], product_id: str) -> list[Block]:
-    """挑选同一品种标题下最多三个兜底块。
-
-    :param blocks: 全部块。
-    :param product_id: 品种 ID。
-    :return: 兜底块，含完整原文。
-    """
-    candidates: list[tuple[int, int, Block]] = []
-    for block in blocks:
-        if block.kind in (METADATA_KIND, HEADING_KIND, TABLE_CELL_KIND):
-            continue
-        if not block.text.strip() or not _has_location(block.location):
-            continue
-        if _heading_product(block.heading_path) != product_id:
-            continue
-        priority = 0 if any(word in block.text for word in FALLBACK_KEYWORDS) else 1
-        candidates.append((priority, block.order, block))
-    candidates.sort(key=lambda item: (item[0], item[1]))
-    return [block for _priority, _order, block in candidates[:MAX_EVIDENCE]]
+def _fallback_priority(block: Block) -> tuple[int, int]:
+    text = block.normalized
+    outlook = OUTLOOK_FIELD.search(text) or any(word in text for word in FUTURE_MARKERS)
+    if outlook and PRICE_SUBJECT.search(text):
+        return 0, block.order
+    return (1 if outlook else 2), block.order
 
 
 def _scope_id(product_id: str, contract: str | None, period_key: str) -> str:

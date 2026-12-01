@@ -35,10 +35,10 @@ tesseract --list-langs
 ## 测试
 
 ```powershell
-python -m unittest test.test_parsers -v
+python -m pytest test/test_parsers.py -v
 ```
 
-当前解析器测试共 33 项。真实宝城样本验收结果：
+pytest 会显示本次收集的解析器测试数量。真实宝城样本的验收结果如下。
 
 | 品种 | 合约 | 日内 | 短期 | 中期 |
 | --- | --- | --- | --- | --- |
