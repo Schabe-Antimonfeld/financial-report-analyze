@@ -1,14 +1,30 @@
 <script setup>
-import { reactive, computed } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { fetchFacets } from '../api'
 
-const props = defineProps({ loading: { type: Boolean, default: false } })
+const props = defineProps({
+  loading: { type: Boolean, default: false },
+  mock: { type: Boolean, default: false },
+})
 const emit = defineEmits(['apply'])
 
-// 默认值必须是库里真实存在的取值：product_id / period_key 是精确匹配且区分大小写，
-// 后端 product_id 用 ascii_bin 排序规则，'RB' 匹配不到 'rb'。
-// 当前库里只有 2024-03-01 一天的资料，换成自己的数据后改这两个日期即可。
 const DEFAULT_FROM = '2024-03-01'
 const DEFAULT_TO = '2024-03-31'
+
+const MOCK_FACETS = {
+  products: [
+    { value: 'sc', label: '原油' },
+    { value: 'au', label: '黄金' },
+    { value: 'cu', label: '铜' },
+  ],
+  periods: [
+    { value: 'unspecified', label: '未指定' },
+    { value: 'intraday', label: '日内' },
+    { value: 'short_term', label: '短期' },
+    { value: 'medium_term', label: '中期' },
+    { value: 'long_term', label: '长期' },
+  ],
+}
 
 const form = reactive({
   product_id: 'sc',
@@ -20,7 +36,37 @@ const form = reactive({
   period_definition: '',
 })
 
-const canApply = computed(() => form.product_id && form.period_key && form.from_date && form.to_date)
+const products = ref([])
+const periods = ref([])
+const facetsLoading = ref(true)
+const facetsError = ref('')
+
+const canApply = computed(() => (
+  !facetsLoading.value && !facetsError.value
+  && form.product_id && form.period_key && form.from_date && form.to_date
+))
+
+async function loadFacets() {
+  facetsLoading.value = true
+  facetsError.value = ''
+  try {
+    const facets = props.mock ? MOCK_FACETS : await fetchFacets()
+    products.value = facets.products
+    periods.value = facets.periods
+    if (!products.value.some((option) => option.value === form.product_id)) {
+      form.product_id = products.value[0]?.value || ''
+    }
+    if (!periods.value.some((option) => option.value === form.period_key)) {
+      form.period_key = periods.value[0]?.value || ''
+    }
+  } catch (error) {
+    facetsError.value = error?.message || '筛选选项加载失败'
+  } finally {
+    facetsLoading.value = false
+  }
+}
+
+onMounted(loadFacets)
 
 function apply() {
   if (!canApply.value) return
@@ -35,8 +81,28 @@ function apply() {
 <template>
   <aside class="filter-panel">
     <h2>筛选条件</h2>
-    <label>品种 ID <input v-model.trim="form.product_id" placeholder="如 RB" /></label>
-    <label>周期 (period_key) <input v-model.trim="form.period_key" placeholder="如 short" /></label>
+    <label>
+      品种
+      <select v-model="form.product_id" :disabled="facetsLoading || !products.length">
+        <option v-if="!products.length" value="">{{ facetsLoading ? '加载中…' : '暂无品种' }}</option>
+        <option v-for="option in products" :key="option.value" :value="option.value">
+          {{ option.label }} ({{ option.value }})
+        </option>
+      </select>
+    </label>
+    <label>
+      周期
+      <select v-model="form.period_key" :disabled="facetsLoading || !periods.length">
+        <option v-if="!periods.length" value="">{{ facetsLoading ? '加载中…' : '暂无周期' }}</option>
+        <option v-for="option in periods" :key="option.value" :value="option.value">
+          {{ option.label }} ({{ option.value }})
+        </option>
+      </select>
+    </label>
+    <div v-if="facetsError" class="facets-error" role="alert">
+      <span>{{ facetsError }}</span>
+      <button type="button" @click="loadFacets">重试</button>
+    </div>
     <label>合约 (可选) <input v-model.trim="form.contract" placeholder="如 RB2510" /></label>
     <label>
       来源
@@ -60,4 +126,6 @@ label { display: flex; flex-direction: column; font-size: 13px; color: #555; gap
 input, select { padding: 6px 8px; border: 1px solid #ddd; border-radius: 6px; font-size: 14px; }
 button { margin-top: 8px; padding: 10px; background: #2563eb; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
 button:disabled { background: #9ca3af; cursor: not-allowed; }
+.facets-error { color: #b91c1c; font-size: 13px; }
+.facets-error button { display: block; }
 </style>

@@ -35,6 +35,7 @@ http.interceptors.response.use(
 )
 
 export const fetchTrends = (params) => http.get('/opinion-trends', { params })
+export const fetchFacets = () => http.get('/meta/facets')
 export const fetchOpinions = (params) => http.get('/opinions', { params })
 export const fetchOpinionDetail = (id) => http.get(`/opinions/${id}`)
 // 只是一句摘录：HTML 类型只有 quote，不含全文

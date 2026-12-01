@@ -5,6 +5,7 @@ import * as echarts from 'echarts'
 const props = defineProps({
   data: { type: Array, default: () => [] },
   chartType: { type: String, default: 'stack' },
+  series: { type: Array, required: true },
 })
 
 // 1. 定义 emit
@@ -13,21 +14,15 @@ const emit = defineEmits(['chart-click'])
 const chartEl = ref(null)
 let chart = null
 
-const COLORS = { bullish: '#ef4444', bearish: '#22c55e', range: '#f59e0b' }
-
 function buildOption(points) {
   const dates = points.map((p) => p.date)
-  const series = [
-    { name: '看涨', key: 'bullish', color: COLORS.bullish },
-    { name: '看空', key: 'bearish', color: COLORS.bearish },
-    { name: '震荡', key: 'range', color: COLORS.range },
-  ].map((s) => ({
-    name: s.name,
+  const series = props.series.map(({ key, label, color }) => ({
+    name: label,
     type: 'bar',
     stack: props.chartType === 'stack' ? 'total' : undefined,
     barMaxWidth: 28,
-    itemStyle: { color: s.color },
-    data: points.map((p) => p[s.key] ?? 0),
+    itemStyle: { color },
+    data: points.map((p) => p[key] ?? 0),
   }))
 
   return {
@@ -35,7 +30,7 @@ function buildOption(points) {
     legend: { top: 8 },
     grid: { left: 40, right: 20, top: 48, bottom: 40 },
     xAxis: { type: 'category', data: dates, axisLabel: { rotate: dates.length > 15 ? 45 : 0 } },
-    yAxis: { type: 'value', name: '观点数', minInterval: 1 },
+    yAxis: { type: 'value', name: '机构票数', minInterval: 1 },
     series,
   }
 }
